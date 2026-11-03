@@ -15,4 +15,4 @@ docker run --rm -p 8083:8080 ureka-content:local
 - `/internal/bootstrap`: 실행 기반 확인용. 실제 업무 API가 아닙니다. 외부 Ingress에 노출하지 않습니다.
 - 인증·권한·업무 API·DB 연결·LLM 계측은 아직 구현되지 않았습니다.
 - DB 스키마를 자동 생성하지 않습니다. ERD 협의 후 migration과 연결을 추가합니다.
-- 루트의 `ureka-local` Compose는 개발 전용입니다.
+- 통합 Compose는 별도 로컬 개발 환경 묶음에서 관리합니다. 이 저장소에는 포함하지 않습니다.
