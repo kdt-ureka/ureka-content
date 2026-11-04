@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:54329/ureka_content_test
+    username: postgres
+    password: ""
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 63799
+
+ureka:
+  security:
+    internal-token: test-internal-token
+    jwt-public-key: |
+      -----BEGIN PUBLIC KEY-----
+      MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwd6H3AcoJANdLhBXL7wp
+      xy1NcCJVtzuMWlvFCYswdGRtK07co84Iy2HTih53cQFbQUDnKQe6PX79TU3l2gJL
+      aSSjGnM/sf7bu2zT4uXgXFi3u1oODcE8w9mQKf39MeEXO9ilklAogAjCTob5yNnn
+      c55z+ppafmirnTT1KyshWU8WZhyZ42sXdeyRsEK52dAQmpyt3g8LBxu2QRKUMrhh
+      1QT89fMjSrtHbll7TAVmyRPOI33Sbe/8Pj/qbnOvGGQ4w5IBhgDkTLEy3/I7NCXB
+      d2Re5wDRNJusZEKLT7X0w/LJOuQV6LYFzOZUH/E41i01sj4ItxXlbr3TYZsI0GAb
+      yQIDAQAB
+      -----END PUBLIC KEY-----
+  content:
+    sweep-interval: PT1H

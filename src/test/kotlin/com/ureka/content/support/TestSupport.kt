@@ -1,0 +1,172 @@
+package com.ureka.content.support
+
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.SignedJWT
+import com.ureka.common.Pem
+import com.ureka.content.SearchCountRecorder
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.ActiveProfiles
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.json.JsonMapper
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Date
+import java.util.UUID
+
+class MutableClock(private var now: Instant = START) : Clock() {
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId): Clock = this
+    override fun instant(): Instant = now
+    fun advance(duration: Duration) { now = now.plus(duration) }
+    fun set(instant: Instant) { now = instant }
+    fun reset() { now = START }
+
+    companion object {
+        val START: Instant = Instant.parse("2026-11-04T00:00:00Z")
+    }
+}
+
+@TestConfiguration
+class TestBeans {
+    @Bean @Primary fun testClock(): MutableClock = MutableClock()
+}
+
+const val INTERNAL_TOKEN = "test-internal-token"
+
+class ApiResult(val status: Int, val body: JsonNode) {
+    fun errorCode(): String = body.path("error").path("code").asText()
+    val data: JsonNode get() = body.path("data")
+}
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@Import(TestBeans::class)
+abstract class IntegrationTest {
+    @LocalServerPort private var port: Int = 0
+    @Autowired protected lateinit var jdbc: JdbcTemplate
+    @Autowired protected lateinit var redis: StringRedisTemplate
+    @Autowired protected lateinit var clock: MutableClock
+    @Autowired protected lateinit var searchCounts: SearchCountRecorder
+
+    private val json = JsonMapper.builder().build()
+    private val client = HttpClient.newHttpClient()
+    private val signer = RSASSASigner(
+        Pem.privateKey(javaClass.getResource("/test-private-key.pem")!!.readText()),
+    )
+
+    protected val movie: UUID = id(1)
+    protected val drama: UUID = id(2)
+    protected val thriller: UUID = id(3)
+    protected val netflix: UUID = id(4)
+    protected val watcha: UUID = id(5)
+    protected val parasite: UUID = id(10)
+    protected val memories: UUID = id(11)
+    protected val noRuntime: UUID = id(12)
+    protected val songKangHo: UUID = id(20)
+    protected val bongJoonHo: UUID = id(21)
+    protected val member: UUID = id(30)
+
+    protected fun id(n: Int): UUID = UUID.fromString("00000000-0000-7000-8000-%012d".format(n))
+
+    /** 앞 테스트의 집계 쓰기가 TRUNCATE 뒤에 들어와 다음 테스트를 오염시키지 않게 비운다. */
+    @AfterEach
+    fun drainSearchCounts() = awaitSearchCounts()
+
+    protected fun awaitSearchCounts(timeout: Duration = Duration.ofSeconds(10)) {
+        val worker = searchCounts.worker
+        val deadline = System.nanoTime() + timeout.toNanos()
+        while (worker.taskCount != worker.completedTaskCount) {
+            check(System.nanoTime() < deadline) { "검색 집계 쓰기가 끝나지 않았다" }
+            Thread.sleep(10)
+        }
+    }
+
+    @BeforeEach
+    fun seed() {
+        jdbc.execute(
+            "TRUNCATE catalog.recent_searches, catalog.content_watch_providers, " +
+                "catalog.search_daily_counts, catalog.content_people, catalog.people, catalog.content_genres, catalog.contents, catalog.preference_options, catalog.ott_providers CASCADE",
+        )
+        redis.execute { c -> c.serverCommands().flushDb(); null }
+        clock.reset()
+        fun option(id: UUID, kind: String, code: String, label: String, parent: UUID?, order: Int) =
+            jdbc.update("insert into catalog.preference_options (option_id, kind, code, label, parent_option_id, sort_order) values (?,?,?,?,?,?)", id, kind, code, label, parent, order)
+        option(movie, "CONTENT_TYPE", "movie", "영화", null, 0)
+        option(drama, "GENRE", "drama", "드라마", movie, 0)
+        option(thriller, "GENRE", "thriller", "스릴러", movie, 1)
+        option(id(6), "GENRE", "hidden", "숨김", movie, 2)
+        jdbc.update("update catalog.preference_options set is_active = false where option_id = ?", id(6))
+        jdbc.update("insert into catalog.ott_providers (ott_id, code, name) values (?, 'netflix', '넷플릭스'), (?, 'watcha', '왓챠')", netflix, watcha)
+        fun content(id: UUID, title: String, runtime: Int?, year: Int?, external: String) =
+            jdbc.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title, description, runtime_minutes, release_year) values (?, 'test', 'movie', ?, ?, '설명', ?, ?)", id, external, title, runtime, year)
+        content(parasite, "기생충", 132, 2019, "1")
+        content(memories, "살인의 추억", 131, 2003, "2")
+        content(noRuntime, "러닝타임 없는 작품", null, null, "3")
+        jdbc.update("insert into catalog.content_genres values (?, ?), (?, ?), (?, ?)", parasite, drama, parasite, thriller, memories, thriller)
+        jdbc.update("insert into catalog.people values (?, '송강호'), (?, '봉준호')", songKangHo, bongJoonHo)
+        jdbc.update(
+            "insert into catalog.content_people values (?, ?, 'ACTOR', 0), (?, ?, 'DIRECTOR', 0), (?, ?, 'ACTOR', 0), (?, ?, 'DIRECTOR', 0)",
+            parasite, songKangHo, parasite, bongJoonHo, memories, songKangHo, memories, bongJoonHo,
+        )
+        jdbc.update(
+            "insert into catalog.content_watch_providers (content_id, ott_id, target_url, available) values (?, ?, 'https://netflix.test/1', true), (?, ?, 'https://watcha.test/1', false)",
+            parasite, netflix, parasite, watcha,
+        )
+    }
+
+    private fun sign(subject: UUID, type: String, family: UUID?, ttl: Duration): String {
+        val builder = JWTClaimsSet.Builder().issuer("ureka-auth").subject(subject.toString()).claim("typ", type)
+            .expirationTime(Date.from(clock.instant().plus(ttl)))
+        family?.let { builder.claim("fid", it.toString()) }
+        return SignedJWT(JWSHeader(JWSAlgorithm.RS256), builder.build()).apply { sign(signer) }.serialize()
+    }
+
+    protected fun memberToken(userId: UUID = member): String {
+        val family = UUID.randomUUID()
+        redis.opsForValue().set("auth:family:$family", userId.toString())
+        return sign(userId, "access", family, Duration.ofMinutes(15))
+    }
+
+    protected fun guestToken(actorId: UUID = id(40)): String = sign(actorId, "guest", null, Duration.ofDays(7))
+
+    protected fun q(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
+
+    protected fun internal(method: String, path: String): ApiResult =
+        call(method, path, headers = mapOf("X-Internal-Token" to INTERNAL_TOKEN))
+
+    protected fun page(path: String): Pair<Int, String> {
+        val response = client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port$path")).GET().build(), HttpResponse.BodyHandlers.ofString())
+        return response.statusCode() to response.body()
+    }
+
+    protected fun call(method: String, path: String, body: String? = null, bearer: String? = null, headers: Map<String, String> = emptyMap()): ApiResult {
+        val builder = HttpRequest.newBuilder(URI("http://127.0.0.1:$port$path"))
+            .method(method, body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody())
+        if (body != null) builder.header("Content-Type", "application/json")
+        bearer?.let { builder.header("Authorization", "Bearer $it") }
+        headers.forEach(builder::header)
+        val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+        return ApiResult(response.statusCode(), json.readTree(response.body().ifBlank { "{}" }))
+    }
+}

@@ -1,60 +1,55 @@
 # ureka-content
 
-Ureka 작품·콘텐츠 서비스의 초기 실행 기반입니다.
+Ureka 콘텐츠 서비스. 작품, 카탈로그(장르·OTT·시기 선택지), 검색, 인물 작품, 최근 검색어, 인기 검색어를 담당합니다. 외부 경로는 `/api/content/v1`, 내부 경로는 `/internal/v1`입니다.
 
-Kotlin 1.9.25 / Spring Boot 3.5.16 / Java 21 / Gradle 8.14.5를 사용합니다. JPA·Redis·Security·Flyway는 필요한 기능과 DB 계약을 구현할 때 추가합니다.
+Kotlin 1.9.25 / Spring Boot 3.5.16 / Java 21 / Gradle 8.14.5를 사용합니다. API는 `ureka_API명세서_v2`, DB는 ERD 1부(단일 DB `ureka`, 스키마는 Flyway가 만듭니다)를 따릅니다. 공통 코드(`com.ureka.common`: 오류 형식, 토큰 검증, 내부 토큰 필터, 요청 ID, 엄격한 JSON)는 세 Spring 서비스에 같은 내용으로 들어 있습니다.
 
-## Docker로 실행 (기본)
+## Docker로 실행
 
-Docker가 실행 중인 상태에서 이 저장소 폴더 안에서 실행합니다.
-
-로컬에 Java나 Gradle을 별도로 설치할 필요가 없습니다. Dockerfile이 Java 21 환경에서 테스트와 애플리케이션 빌드를 수행합니다.
+Docker가 실행 중인 상태에서 이 저장소 폴더 안에서 실행합니다. 이미지 빌드는 테스트 없이 `bootJar`만 합니다(테스트는 PostgreSQL·Redis가 필요해 CI와 로컬에서 돌립니다).
 
 ```sh
 docker build -t ureka-content:local .
-docker run --rm -p 127.0.0.1:8083:8080 ureka-content:local
-```
-
-실행 후 별도 터미널에서 응답을 확인합니다.
-
-```sh
+docker run --rm --env-file .env -p 127.0.0.1:8083:8080 ureka-content:local
 curl -fsS http://localhost:8083/healthz
 curl -fsS http://localhost:8083/readyz
-curl -fsS http://localhost:8083/internal/bootstrap
 ```
 
-- 컨테이너 내부 포트는 8080, 호스트 포트는 8083입니다.
-- 실행 중인 터미널에서 `Ctrl+C`로 종료하면 컨테이너가 삭제됩니다.
-- 코드를 변경하면 이미지를 다시 빌드하고 컨테이너를 다시 실행합니다.
-- 호스트 포트가 사용 중이면 `127.0.0.1:8083:8080`의 `8083`와 확인 주소를 함께 변경합니다.
+- 컨테이너 안 포트는 8080, 호스트 포트는 8083입니다.
+- 단독으로 띄우면 DB·Redis가 없어 `/readyz`가 503입니다. 전체를 함께 띄우는 compose는 `kdt-ureka/ureka-local/compose.yml`에 있습니다.
 
-## Java 21로 직접 실행 (선택)
-
-IDE 디버깅이나 로컬 개발 시 사용할 수 있습니다. Docker 실행과 별도의 실행 방법입니다.
-
-로컬 JDK 21이 필요합니다. `java -version`과 `./gradlew --version`에서 Java 버전을 확인하고, 필요하면 IDE의 Gradle JVM 또는 `JAVA_HOME`을 JDK 21로 설정합니다. Gradle은 저장소에 포함된 Wrapper를 사용합니다.
+## Java 21로 직접 실행
 
 ```sh
-./gradlew test bootJar
-./gradlew bootRun
+./gradlew bootJar
+set -a; source .env; set +a
+SERVER_PORT=8083 java -jar build/libs/app.jar
 ```
 
-기본 접속 주소는 `http://localhost:8080`입니다. 다른 서비스를 함께 실행한다면 포트를 지정할 수 있습니다.
+`.env`는 `.env.example`을 복사해 채웁니다. 여러 서비스를 한 컴퓨터에서 띄울 때 호스트 포트는 README 기준(auth 8081, chat 8082, content 8083, ops 8084, 추천 8000)입니다. 한 번에 띄우는 스크립트는 `kdt-ureka/ureka-local/run.sh`입니다.
+
+## 테스트
+
+테스트는 Docker 없이 `127.0.0.1:54329`의 PostgreSQL(사용자 `postgres`, 비밀번호 없음, DB `ureka_auth_test`·`ureka_content_test`·`ureka_chat_test`)과 `127.0.0.1:63799`의 Redis를 씁니다. Ubuntu에서는 `scripts/test-env.sh start`로 띄우고, macOS에서는 같은 포트로 직접 띄웁니다. CI는 service container로 같은 포트를 엽니다.
 
 ```sh
-./gradlew bootRun --args='--server.port=8083'
+./gradlew test
 ```
 
-Windows에서는 `gradlew.bat`를 사용합니다. 서버는 `Ctrl+C`로 종료합니다.
+API 문서는 `API_DOCS_ENABLED=true`일 때 `/v3/api-docs`와 `/swagger-ui/index.html`에 열립니다.
 
-## 현재 구현 범위와 주의 사항
+## 환경 변수
 
-- `/healthz`: 프로세스 생존 상태를 확인합니다.
-- `/readyz`: 현재 앱 준비 상태를 확인합니다. DB·Redis·다른 서비스 의존성 검사는 포함하지 않습니다.
-- `/internal/bootstrap`: 초기 실행 확인용입니다. 실제 업무 API가 아니며 외부 Ingress에 노출하지 않습니다.
-- 실제 작품·콘텐츠 업무 API, 인증·권한, DB·Redis 연결은 후속 구현입니다.
-- DB 스키마를 자동 생성하지 않습니다. ERD 협의 후 migration과 연결을 추가합니다.
-- 통합 Compose는 별도 로컬 개발 환경 묶음에서 관리하며 이 저장소에는 포함하지 않았습니다.
+| 변수 | 설명 |
+|---|---|
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL(pg_trgm). 스키마 `catalog` |
+| `REDIS_HOST`, `REDIS_PORT` | 토큰 폐기 확인 |
+| `JWT_PUBLIC_KEY` | RS256 공개키 PEM |
+| `INTERNAL_SERVICE_TOKEN` | `/internal/**` 수신 토큰. 비어 있으면 모두 401 |
+| `CONTENT_SWEEP_INTERVAL` | 인기 검색어 집계 정리 주기 |
+| `API_DOCS_ENABLED` | API 문서 공개 여부 |
+
+`/internal/**`는 서비스 간 호출 전용이며 Ingress에 노출하지 않습니다. 검색 집계는 응답과 분리된 작업 스레드가 쓰고, 실패하거나 대기열(1000건)이 차면 그 건만 버립니다.
 
 ## 협업 및 배포 원칙
 
