@@ -21,7 +21,7 @@ class SecurityConfig {
             it.requestMatchers(HttpMethod.GET, "/api/content/v1/catalogs", "/api/content/v1/contents/*", "/api/content/v1/search", "/api/content/v1/popular-searches", "/api/content/v1/people/*/contents", "/actuator/health", "/actuator/health/**", "/healthz", "/readyz").permitAll()
             // 내부 토큰 필터가 앞에서 확인한다. Ingress에는 여전히 노출하지 않는다.
             it.requestMatchers("/internal/**").permitAll()
-            it.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+            it.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/scalar").permitAll()
             it.anyRequest().authenticated()
         }
         .build()
