@@ -6,15 +6,13 @@ import com.ureka.content.support.IntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.clearInvocations
-import org.mockito.Mockito.mockingDetails
-import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import com.ureka.content.support.SqlRecorder
+import org.springframework.beans.factory.annotation.Autowired
 import com.fasterxml.jackson.databind.JsonNode
 import java.util.UUID
 
 class InternalApiTest : IntegrationTest() {
-    @MockitoSpyBean private lateinit var jdbcClient: JdbcClient
+    @Autowired private lateinit var recordedSql: SqlRecorder
 
     // 메서드, 경로, 본문. 본문이 필요한 경로는 같이 적는다.
     private val routes = listOf(
@@ -152,12 +150,9 @@ class InternalApiTest : IntegrationTest() {
                 "values (?, ?, 'https://watcha.test/2', true, now(), now(), now())",
             memories, watcha,
         )
-        clearInvocations(jdbcClient)
+        recordedSql.clear()
         val r = contents("contentIds=$memories&contentIds=$noRuntime&contentIds=$parasite")
-        val providerQueries = mockingDetails(jdbcClient).invocations.count {
-            it.method.name == "sql" && it.getArgument<String>(0).contains("content_ott_availability")
-        }
-        assertEquals(1, providerQueries)
+        assertEquals(1, recordedSql.countContaining("content_ott_availability"))
         assertEquals(listOf("살인의 추억", "러닝타임 없는 작품", "기생충"), titles(r))
         assertEquals(listOf(1, 0, 2), r.body.path("items").toList().map { it.path("watchProviders").size() })
     }

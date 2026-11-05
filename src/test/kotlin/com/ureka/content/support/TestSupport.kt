@@ -7,10 +7,13 @@ import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import com.ureka.common.Pem
 import com.ureka.content.SearchCountRecorder
+import org.hibernate.cfg.AvailableSettings
+import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Bean
@@ -33,6 +36,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 
 class MutableClock(private var now: Instant = START) : Clock() {
     override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -47,9 +51,32 @@ class MutableClock(private var now: Instant = START) : Clock() {
     }
 }
 
+/**
+ * 하이버네이트가 실제로 보낸 SQL을 모아 둔다. "한 번의 쿼리로 읽는다" 같은 보장을
+ * 결과가 아니라 쿼리 횟수로 확인하기 위한 것이다.
+ */
+class SqlRecorder : StatementInspector {
+    private val statements = CopyOnWriteArrayList<String>()
+
+    override fun inspect(sql: String): String {
+        statements += sql
+        return sql
+    }
+
+    fun clear() = statements.clear()
+
+    fun countContaining(part: String): Int = statements.count { it.contains(part) }
+}
+
 @TestConfiguration
 class TestBeans {
     @Bean @Primary fun testClock(): MutableClock = MutableClock()
+
+    @Bean fun sqlRecorder(): SqlRecorder = SqlRecorder()
+
+    @Bean fun recordHibernateSql(recorder: SqlRecorder) = HibernatePropertiesCustomizer { properties ->
+        properties[AvailableSettings.STATEMENT_INSPECTOR] = recorder
+    }
 }
 
 const val INTERNAL_TOKEN = "test-internal-token"

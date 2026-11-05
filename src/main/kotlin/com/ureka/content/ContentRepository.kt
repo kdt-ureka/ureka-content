@@ -1,7 +1,14 @@
 package com.ureka.content
 
+import com.querydsl.core.Tuple
+import com.querydsl.jpa.JPAExpressions
+import com.querydsl.jpa.impl.JPAQuery
 import com.querydsl.jpa.impl.JPAQueryFactory
+import com.ureka.content.jpa.QContentCreditEntity
+import com.ureka.content.jpa.QContentEntity
+import com.ureka.content.jpa.QContentGenreEntity
 import com.ureka.content.jpa.QContentOttAvailabilityEntity
+import com.ureka.content.jpa.QMovieDetailEntity
 import com.ureka.content.jpa.QOttProviderEntity
 import com.ureka.content.jpa.QPersonEntity
 import com.ureka.content.jpa.QPreferenceOptionEntity
@@ -13,7 +20,6 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
-import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
@@ -40,15 +46,9 @@ class ContentRepository(
     private val countJdbc = template?.dataSource
         ?.let { JdbcClient.create(JdbcTemplate(it).apply { queryTimeout = SEARCH_COUNT_TIMEOUT_SECONDS }) } ?: jdbc
 
-    // 상영시간과 관람등급은 영화 상세에 있다. TV는 행이 없어 null이 된다.
-    private val summarySql = """
-        select c.content_id, c.title, c.original_title, t.option_id as content_type_id, m.runtime_minutes, c.overview, c.poster_path,
-               c.release_year, coalesce(m.certification_kr_normalized, m.certification_kr_raw) as certification,
-               array(select g.genre_id::text from catalog.content_genres g where g.content_id = c.content_id order by g.genre_id) as genre_ids
-        from catalog.contents c
-        join catalog.preference_options t on t.kind = c.content_type_kind and t.code = c.content_type
-        left join catalog.movie_details m on m.content_id = c.content_id
-    """.trimIndent()
+    private val content = QContentEntity.contentEntity
+    private val typeOption = QPreferenceOptionEntity.preferenceOptionEntity
+    private val movie = QMovieDetailEntity.movieDetailEntity
 
     /** 상대경로면 이미지 주소를 앞에 붙인다. 이미 전체 주소인 값은 그대로 쓴다. */
     private fun imageUrl(path: String?) = when {
@@ -57,18 +57,50 @@ class ContentRepository(
         else -> path
     }
 
-    private fun summary(rs: ResultSet) = ContentSummary(
-        contentId = rs.getString("content_id"),
-        title = rs.getString("title"),
-        originalTitle = rs.getString("original_title"),
-        releaseYear = rs.getObject("release_year") as Int?,
-        contentTypeId = rs.getString("content_type_id"),
-        genreIds = (rs.getArray("genre_ids").array as Array<*>).map { it.toString() },
-        runtimeMinutes = (rs.getObject("runtime_minutes") as Number?)?.toInt(),
-        description = rs.getString("overview"),
-        posterUrl = imageUrl(rs.getString("poster_path")),
-        certification = rs.getString("certification"),
-    )
+    /**
+     * 작품 요약의 공통 조회다. 유형 옵션은 (kind, code)로 맞춰 반드시 있어야 하므로 inner join이고,
+     * 상영시간·관람등급은 영화에만 있어 left join이다. TV는 그 열이 null이 된다.
+     */
+    private fun summaryRows(): JPAQuery<Tuple> = query
+        .select(
+            content.contentId, content.title, content.originalTitle, typeOption.optionId,
+            movie.runtimeMinutes, content.overview, content.posterPath, content.releaseYear,
+            movie.certificationKrNormalized, movie.certificationKrRaw,
+        )
+        .from(content)
+        .join(typeOption).on(typeOption.kind.eq(content.contentTypeKind), typeOption.code.eq(content.contentType))
+        .leftJoin(movie).on(movie.contentId.eq(content.contentId))
+
+    /** 장르는 한 작품에 여러 개라 따로 읽어 붙인다. 한 번에 모아 읽어 작품 수만큼 질의하지 않는다. */
+    private fun genreIdsOf(ids: List<UUID>): Map<UUID, List<String>> {
+        if (ids.isEmpty()) return emptyMap()
+        val genre = QContentGenreEntity.contentGenreEntity
+        return query.select(genre.contentId, genre.genreId)
+            .from(genre)
+            .where(genre.contentId.`in`(ids))
+            .orderBy(genre.genreId.asc())
+            .fetch()
+            .groupBy({ it.get(genre.contentId)!! }, { it.get(genre.genreId)!!.toString() })
+    }
+
+    private fun toSummaries(rows: List<Tuple>): List<ContentSummary> {
+        val genres = genreIdsOf(rows.map { it.get(content.contentId)!! })
+        return rows.map { row ->
+            val id = row.get(content.contentId)!!
+            ContentSummary(
+                contentId = id.toString(),
+                title = row.get(content.title)!!,
+                originalTitle = row.get(content.originalTitle),
+                releaseYear = row.get(content.releaseYear),
+                contentTypeId = row.get(typeOption.optionId)!!.toString(),
+                genreIds = genres[id].orEmpty(),
+                runtimeMinutes = row.get(movie.runtimeMinutes)?.toInt(),
+                description = row.get(content.overview),
+                posterUrl = imageUrl(row.get(content.posterPath)),
+                certification = row.get(movie.certificationKrNormalized) ?: row.get(movie.certificationKrRaw),
+            )
+        }
+    }
 
     fun options(kind: String): List<Triple<String, String, String?>> {
         val o = QPreferenceOptionEntity.preferenceOptionEntity
@@ -102,20 +134,21 @@ class ContentRepository(
 
     fun summaries(ids: Collection<UUID>): Map<String, ContentSummary> {
         if (ids.isEmpty()) return emptyMap()
-        return jdbc.sql("$summarySql where c.content_id in (:ids)").param("ids", ids)
-            .query { rs, _ -> summary(rs) }.list().associateBy { it.contentId }
+        return toSummaries(summaryRows().where(content.contentId.`in`(ids)).fetch()).associateBy { it.contentId }
     }
 
     /** role은 ERD 표기(cast/director/creator)다. 이름이 없으면 원어 이름을 쓴다. */
-    fun people(contentId: UUID, role: String): List<Person> = jdbc.sql(
-        """
-        select p.person_id::text, coalesce(p.name, p.original_name)
-        from catalog.content_credits cp
-        join catalog.people p on p.person_id = cp.person_id
-        where cp.content_id = ? and cp.role = ?
-        order by cp.billing_order nulls last, p.person_id
-        """.trimIndent(),
-    ).params(contentId, role).query { rs, _ -> Person(rs.getString(1), rs.getString(2)) }.list()
+    fun people(contentId: UUID, role: String): List<Person> {
+        val credit = QContentCreditEntity.contentCreditEntity
+        val person = QPersonEntity.personEntity
+        return query.select(person.personId, person.name, person.originalName)
+            .from(credit)
+            .join(person).on(person.personId.eq(credit.personId))
+            .where(credit.contentId.eq(contentId), credit.role.eq(role))
+            .orderBy(credit.billingOrder.asc().nullsLast(), person.personId.asc())
+            .fetch()
+            .map { Person(it.get(person.personId)!!.toString(), it.get(person.name) ?: it.get(person.originalName)!!) }
+    }
 
     fun persons(ids: Collection<Long>): Map<String, Person> {
         if (ids.isEmpty()) return emptyMap()
@@ -133,26 +166,33 @@ class ContentRepository(
         return query.selectOne().from(p).where(p.personId.eq(id)).fetchFirst() != null
     }
 
-    fun contentsOfPerson(id: Long, limit: Int, offset: Long): List<ContentSummary> = jdbc.sql(
-        """
-        $summarySql
-        where c.content_id in (select content_id from catalog.content_credits where person_id = ?)
-        order by c.release_year desc nulls last, c.content_id
-        limit ? offset ?
-        """.trimIndent(),
-    ).params(id, limit, offset).query { rs, _ -> summary(rs) }.list()
+    fun contentsOfPerson(id: Long, limit: Int, offset: Long): List<ContentSummary> {
+        val credit = QContentCreditEntity.contentCreditEntity
+        val rows = summaryRows()
+            .where(content.contentId.`in`(JPAExpressions.select(credit.contentId).from(credit).where(credit.personId.eq(id))))
+            .orderBy(content.releaseYear.desc().nullsLast(), content.contentId.asc())
+            .limit(limit.toLong())
+            .offset(offset)
+            .fetch()
+        return toSummaries(rows)
+    }
 
     fun watchProviders(contentIds: Collection<UUID>): Map<String, List<WatchProvider>> {
         if (contentIds.isEmpty()) return emptyMap()
-        return jdbc.sql(
-            """
-            select w.content_id::text, o.ott_provider_id::text, o.code, o.name, w.is_available
-            from catalog.content_ott_availability w join catalog.ott_providers o on o.ott_provider_id = w.ott_provider_id
-            where w.content_id in (:ids) order by o.name, o.ott_provider_id
-            """.trimIndent(),
-        ).param("ids", contentIds).query { rs, _ ->
-            rs.getString(1) to WatchProvider(rs.getString(2), rs.getString(3), rs.getString(4), rs.getBoolean(5))
-        }.list().groupBy({ it.first }, { it.second })
+        val availability = QContentOttAvailabilityEntity.contentOttAvailabilityEntity
+        val provider = QOttProviderEntity.ottProviderEntity
+        return query.select(availability.contentId, provider.ottProviderId, provider.code, provider.name, availability.isAvailable)
+            .from(availability)
+            .join(provider).on(provider.ottProviderId.eq(availability.ottProviderId))
+            .where(availability.contentId.`in`(contentIds))
+            .orderBy(provider.name.asc(), provider.ottProviderId.asc())
+            .fetch()
+            .groupBy({ it.get(availability.contentId)!!.toString() }) {
+                WatchProvider(
+                    it.get(provider.ottProviderId)!!.toString(), it.get(provider.code)!!,
+                    it.get(provider.name)!!, it.get(availability.isAvailable)!!,
+                )
+            }
     }
 
     /** 작품별 주소가 없으면 제공자 홈으로 보낸다(API 명세 INT-CONTENT-003). */
