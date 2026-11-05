@@ -16,10 +16,12 @@ import java.util.UUID
 class InternalApiTest : IntegrationTest() {
     @MockitoSpyBean private lateinit var jdbcClient: JdbcClient
 
+    // 메서드, 경로, 본문. 본문이 필요한 경로는 같이 적는다.
     private val routes = listOf(
-        "GET" to "/internal/v1/contents?contentIds=$parasite",
-        "GET" to "/internal/v1/contents/$parasite/watch-links/$netflix",
-        "DELETE" to "/internal/v1/actors/${id(98)}",
+        Triple("GET", "/internal/v1/contents?contentIds=$parasite", null),
+        Triple("GET", "/internal/v1/contents/$parasite/watch-links/$netflix", null),
+        Triple("DELETE", "/internal/v1/actors/${id(98)}", null),
+        Triple("PUT", "/internal/v1/subject-cleanups/${id(97)}", """{"subjectKind":"MEMBER","subjectId":"${id(96)}"}"""),
     )
 
     private fun recentCount(actor: UUID = member) =
@@ -72,10 +74,10 @@ class InternalApiTest : IntegrationTest() {
 
     @Test
     fun `내부 토큰이 없거나 틀리면 401이고 맞으면 통과한다`() {
-        for ((method, path) in routes) {
-            assertEquals("AUTH_UNAUTHORIZED", call(method, path).errorCode(), path)
-            assertEquals(401, call(method, path, headers = mapOf("X-Internal-Token" to "wrong")).status, path)
-            assertTrue(internal(method, path).status in 200..204, path)
+        for ((method, path, body) in routes) {
+            assertEquals("AUTH_UNAUTHORIZED", call(method, path, body).errorCode(), path)
+            assertEquals(401, call(method, path, body, headers = mapOf("X-Internal-Token" to "wrong")).status, path)
+            assertTrue(internal(method, path, body).status in 200..204, path)
         }
     }
 
@@ -182,5 +184,68 @@ class InternalApiTest : IntegrationTest() {
     fun `공개 API의 봉투는 유지한다`() {
         val body = call("GET", "/api/content/v1/catalogs").body
         assertEquals(setOf("data", "meta"), body.fieldNames().asSequence().toSet())
+    }
+
+    private fun cleanup(requestId: UUID, kind: String, subject: UUID) =
+        internal("PUT", "/internal/v1/subject-cleanups/$requestId", """{"subjectKind":"$kind","subjectId":"$subject"}""")
+
+    private fun receipt(subject: UUID) = jdbc.queryForList(
+        "select subject_kind, status, cleanup_request_id from catalog.subject_cleanup_receipts where subject_id = ?",
+        subject,
+    )
+
+    @Test
+    fun `정리 요청은 해당 주체의 데이터를 지우고 기록을 남긴다`() {
+        val other = id(31)
+        val request = id(77)
+        addRecent(member)
+        addRecent(other)
+        assertEquals(204, cleanup(request, "MEMBER", member).status)
+        assertEquals(0, recentCount())
+        assertEquals(1, recentCount(other))
+        assertEquals(
+            listOf(mapOf("subject_kind" to "MEMBER", "status" to "COMPLETED", "cleanup_request_id" to request)),
+            receipt(member),
+        )
+    }
+
+    @Test
+    fun `같은 정리 요청을 다시 보내도 204이고 기록이 늘지 않는다`() {
+        val request = id(78)
+        addRecent(member)
+        assertEquals(204, cleanup(request, "MEMBER", member).status)
+        assertEquals(204, cleanup(request, "MEMBER", member).status)
+        assertEquals(1, receipt(member).size)
+    }
+
+    @Test
+    fun `지울 데이터가 없는 주체도 204다`() {
+        assertEquals(204, cleanup(id(79), "GUEST", id(96)).status)
+        assertEquals("GUEST", receipt(id(96)).single()["subject_kind"])
+    }
+
+    @Test
+    fun `알 수 없는 주체 종류는 400이다`() {
+        assertEquals("COMMON_INVALID_INPUT", cleanup(id(80), "ADMIN", member).errorCode())
+    }
+
+    @Test
+    fun `정리 요청이 실패하면 데이터를 유지하고 503이다`() {
+        addRecent(member)
+        jdbc.execute(
+            """
+            create function catalog.fail_cleanup() returns trigger language plpgsql as ${'$'}${'$'}
+            begin raise exception 'blocked'; end ${'$'}${'$'}
+            """.trimIndent(),
+        )
+        jdbc.execute("create trigger fail_cleanup before delete on catalog.recent_searches for each row execute function catalog.fail_cleanup()")
+        try {
+            assertEquals("COMMON_SERVICE_UNAVAILABLE", cleanup(id(81), "MEMBER", member).errorCode())
+            assertEquals(1, recentCount())
+            assertEquals(0, receipt(member).size)
+        } finally {
+            jdbc.execute("drop trigger fail_cleanup on catalog.recent_searches")
+            jdbc.execute("drop function catalog.fail_cleanup")
+        }
     }
 }

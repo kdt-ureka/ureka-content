@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
@@ -17,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController
 data class RecentRequest(val query: String? = null)
 data class ContentResponse(val content: ContentDetail)
 data class ItemsResponse<T>(val items: List<T>)
+
+data class SubjectCleanupRequest(val subjectKind: String? = null, val subjectId: String? = null)
 
 @RestController
 class ContentController(private val service: ContentService) {
@@ -66,7 +69,13 @@ class ContentController(private val service: ContentService) {
     @GetMapping("/internal/v1/contents/{contentId}/watch-links/{ottProviderId}")
     fun watchLink(@PathVariable contentId: String, @PathVariable ottProviderId: String) = service.watchLink(contentId, ottProviderId)
 
+    // 탈퇴 처리가 INT-USER-001로 옮겨 가는 동안 둘 다 받는다. 인증 서비스가 새 경로로 바뀌면 지운다.
     @DeleteMapping("/internal/v1/actors/{actorId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun deleteActor(@PathVariable actorId: String) = service.deleteActor(Requests.pathId(actorId))
+
+    @PutMapping("/internal/v1/subject-cleanups/{cleanupRequestId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun cleanupSubject(@PathVariable cleanupRequestId: String, @RequestBody request: SubjectCleanupRequest) =
+        service.cleanupSubject(cleanupRequestId, request.subjectKind, request.subjectId)
 }

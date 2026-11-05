@@ -166,6 +166,32 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
         jdbc.sql("delete from catalog.recent_searches where user_id = ?").param(userId).update()
     }
 
+    /** 이미 끝난 정리 요청이면 요청 ID를 돌려준다. 같은 주체를 다른 요청 ID로 또 정리하지는 않는다. */
+    fun completedCleanup(kind: String, subjectId: UUID): UUID? = jdbc
+        .sql("select cleanup_request_id from catalog.subject_cleanup_receipts where subject_kind = ? and subject_id = ? and status = 'COMPLETED'")
+        .params(kind, subjectId)
+        .query(UUID::class.java)
+        .optional()
+        .orElse(null)
+
+    /** 쓰기를 막고 정리를 시작한 사실을 남긴다. 같은 주체를 다시 부르면 요청 ID만 바꾼다. */
+    fun blockSubject(requestId: UUID, kind: String, subjectId: UUID, at: Instant) {
+        jdbc.sql(
+            """
+            insert into catalog.subject_cleanup_receipts (subject_id, subject_kind, cleanup_request_id, status, blocked_at)
+            values (?, ?, ?, 'BLOCKED', ?)
+            on conflict (subject_kind, subject_id)
+            do update set cleanup_request_id = excluded.cleanup_request_id, status = 'BLOCKED', blocked_at = excluded.blocked_at, completed_at = null
+            """.trimIndent(),
+        ).params(subjectId, kind, requestId, Timestamp.from(at)).update()
+    }
+
+    fun completeCleanup(kind: String, subjectId: UUID, at: Instant) {
+        jdbc.sql("update catalog.subject_cleanup_receipts set status = 'COMPLETED', completed_at = ? where subject_kind = ? and subject_id = ?")
+            .params(Timestamp.from(at), kind, subjectId)
+            .update()
+    }
+
     private companion object {
         /** 막힌 쓰기가 집계 스레드와 DB 연결을 붙들고 있지 않게 한다. */
         const val SEARCH_COUNT_TIMEOUT_SECONDS = 2

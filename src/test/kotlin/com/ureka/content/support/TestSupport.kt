@@ -105,7 +105,7 @@ abstract class IntegrationTest {
     @BeforeEach
     fun seed() {
         jdbc.execute(
-            "TRUNCATE catalog.recent_searches, catalog.content_watch_providers, " +
+            "TRUNCATE catalog.recent_searches, catalog.subject_cleanup_receipts, catalog.content_watch_providers, " +
                 "catalog.search_daily_counts, catalog.content_people, catalog.people, catalog.content_genres, catalog.contents, catalog.preference_options, catalog.ott_providers CASCADE",
         )
         redis.execute { c -> c.serverCommands().flushDb(); null }
@@ -152,8 +152,8 @@ abstract class IntegrationTest {
 
     protected fun q(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
 
-    protected fun internal(method: String, path: String): ApiResult =
-        call(method, path, headers = mapOf("X-Internal-Token" to INTERNAL_TOKEN))
+    protected fun internal(method: String, path: String, body: String? = null): ApiResult =
+        call(method, path, body, headers = mapOf("X-Internal-Token" to INTERNAL_TOKEN))
 
     protected fun page(path: String): Pair<Int, String> {
         val response = client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port$path")).GET().build(), HttpResponse.BodyHandlers.ofString())

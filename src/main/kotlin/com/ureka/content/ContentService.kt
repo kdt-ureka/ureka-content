@@ -123,7 +123,24 @@ class ContentService(private val contents: ContentRepository, private val counts
     /** 없는 주체여도 204다. 탈퇴 전파가 재시도해도 같은 결과가 되어야 한다. */
     fun deleteActor(actorId: UUID) = contents.deleteAllRecent(actorId)
 
+    /**
+     * INT-USER-001. 탈퇴·비회원 만료로 이 서비스의 사용자 데이터를 지운다.
+     * 같은 요청 ID로 다시 불러도 결과가 같다. 지울 게 없어도 성공이다.
+     */
+    @Transactional
+    fun cleanupSubject(cleanupRequestId: String, subjectKind: String?, subjectId: String?) {
+        val requestId = Requests.pathId(cleanupRequestId)
+        val kind = subjectKind?.takeIf { it in SUBJECT_KINDS } ?: throw ApiException.invalid("subjectKind", "INVALID_VALUE")
+        val subject = Requests.bodyId(subjectId, "subjectId")
+        if (contents.completedCleanup(kind, subject) == requestId) return
+        val now = clock.instant()
+        contents.blockSubject(requestId, kind, subject, now)
+        contents.deleteAllRecent(subject)
+        contents.completeCleanup(kind, subject, now)
+    }
+
     private companion object {
+        val SUBJECT_KINDS = setOf("MEMBER", "GUEST")
         const val MAX_QUERY = 100
         const val MAX_CARD_IDS = 20
         const val POPULAR_LIMIT = 10
