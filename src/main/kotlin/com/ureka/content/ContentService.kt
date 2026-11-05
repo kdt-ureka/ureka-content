@@ -39,8 +39,8 @@ class ContentService(private val contents: ContentRepository, private val counts
         return ContentDetail(
             summary.contentId, summary.title, summary.originalTitle, summary.releaseYear, summary.contentTypeId, summary.genreIds,
             summary.runtimeMinutes, summary.description, summary.posterUrl, summary.certification,
-            directors = contents.people(id, "DIRECTOR"),
-            cast = contents.people(id, "ACTOR"),
+            directors = contents.people(id, "director"),
+            cast = contents.people(id, "cast"),
             watchProviders = contents.watchProviders(listOf(id))[id.toString()].orEmpty(),
         )
     }
@@ -68,7 +68,7 @@ class ContentService(private val contents: ContentRepository, private val counts
     }
 
     fun personContents(rawId: String, limit: String?, cursor: String?): Page<ContentSummary> {
-        val id = Requests.pathId(rawId)
+        val id = Requests.personId(rawId)
         val paging = Paging.of(limit, cursor, "people:$id:contents")
         if (!contents.personExists(id)) throw ApiException(ErrorCode.COMMON_NOT_FOUND)
         return paging.page(contents.contentsOfPerson(id, paging.limit + 1, paging.offset))
@@ -83,14 +83,12 @@ class ContentService(private val contents: ContentRepository, private val counts
         }
         val paging = Paging.of(limit, cursor, "search:${kinds.joinToString(",")}:$query")
         val page = paging.page(contents.search(query, kinds, paging.limit + 1, paging.offset))
-        val contentIds = page.items.filter { it.kind == "content" }.map { it.id }
-        val summaries = contents.summaries(contentIds)
-        val persons = contents.persons(page.items.filter { it.kind != "content" }.map { it.id })
+        val summaries = contents.summaries(page.items.filter { it.kind == "content" }.map { UUID.fromString(it.id) })
+        val persons = contents.persons(page.items.filter { it.kind != "content" }.mapNotNull { it.id.toLongOrNull() })
         // ID를 읽은 뒤 삭제된 행은 빼고, 커서는 원래 행 기준으로 유지한다.
         val hits = page.items.mapNotNull { row ->
-            val id = row.id.toString()
-            if (row.kind == "content") summaries[id]?.let { ContentHit(id, it.title) }
-            else persons[id]?.let { PersonHit(row.kind.uppercase(), id, it.name) }
+            if (row.kind == "content") summaries[row.id]?.let { ContentHit(row.id, it.title) }
+            else persons[row.id]?.let { PersonHit(row.kind.uppercase(), row.id, it.name) }
         }
         // 커서 요청은 같은 검색의 다음 페이지라 다시 세지 않는다.
         if (cursor == null) counts.record(query)

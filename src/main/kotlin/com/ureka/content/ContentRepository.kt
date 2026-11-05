@@ -9,7 +9,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-data class SearchRow(val kind: String, val id: UUID)
+data class SearchRow(val kind: String, val id: String)
 
 @Repository
 class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = null) {
@@ -55,29 +55,30 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
             .query { rs, _ -> summary(rs) }.list().associateBy { it.contentId }
     }
 
+    /** role은 ERD 표기(cast/director/creator)다. 이름이 없으면 원어 이름을 쓴다. */
     fun people(contentId: UUID, role: String): List<Person> = jdbc.sql(
         """
-        select p.person_id::text, p.name
-        from catalog.content_people cp
+        select p.person_id::text, coalesce(p.name, p.original_name)
+        from catalog.content_credits cp
         join catalog.people p on p.person_id = cp.person_id
         where cp.content_id = ? and cp.role = ?
-        order by cp.sort_order, p.person_id
+        order by cp.billing_order nulls last, p.person_id
         """.trimIndent(),
     ).params(contentId, role).query { rs, _ -> Person(rs.getString(1), rs.getString(2)) }.list()
 
-    fun persons(ids: Collection<UUID>): Map<String, Person> {
+    fun persons(ids: Collection<Long>): Map<String, Person> {
         if (ids.isEmpty()) return emptyMap()
-        return jdbc.sql("select person_id::text, name from catalog.people where person_id in (:ids)").param("ids", ids)
+        return jdbc.sql("select person_id::text, coalesce(name, original_name) from catalog.people where person_id in (:ids)").param("ids", ids)
             .query { rs, _ -> Person(rs.getString(1), rs.getString(2)) }.list().associateBy { it.personId }
     }
 
-    fun personExists(id: UUID): Boolean =
+    fun personExists(id: Long): Boolean =
         jdbc.sql("select count(*) from catalog.people where person_id = ?").param(id).query(Long::class.java).single() > 0
 
-    fun contentsOfPerson(id: UUID, limit: Int, offset: Long): List<ContentSummary> = jdbc.sql(
+    fun contentsOfPerson(id: Long, limit: Int, offset: Long): List<ContentSummary> = jdbc.sql(
         """
         $summarySql
-        where c.content_id in (select content_id from catalog.content_people where person_id = ?)
+        where c.content_id in (select content_id from catalog.content_credits where person_id = ?)
         order by c.release_year desc nulls last, c.content_id
         limit ? offset ?
         """.trimIndent(),
@@ -110,18 +111,19 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
         return jdbc.sql(
             """
             with hits as (
-                select 'content' as kind, content_id as id, similarity(title, :q) as score
+                select 'content' as kind, content_id::text as id, similarity(title, :q) as score
                 from catalog.contents where title ilike :like
                 union all
-                select lower(cp.role), p.person_id, similarity(p.name, :q)
-                from catalog.people p join catalog.content_people cp on cp.person_id = p.person_id
+                -- ERD의 cast를 API의 actor로 바꾼다. creator는 API에 해당 종류가 없어 검색에 걸리지 않는다.
+                select case cp.role when 'cast' then 'actor' else cp.role end, p.person_id::text, similarity(p.name, :q)
+                from catalog.people p join catalog.content_credits cp on cp.person_id = p.person_id
                 where p.name ilike :like
                 group by cp.role, p.person_id, p.name
             )
             select kind, id from hits where kind in (:kinds) order by score desc, id, kind limit :limit offset :offset
             """.trimIndent(),
         ).param("q", query).param("like", like).param("kinds", kinds).param("limit", limit).param("offset", offset)
-            .query { rs, _ -> SearchRow(rs.getString(1), rs.getObject(2, UUID::class.java)) }.list()
+            .query { rs, _ -> SearchRow(rs.getString(1), rs.getString(2)) }.list()
     }
 
     fun incrementSearchCount(date: LocalDate, query: String) {

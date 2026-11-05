@@ -56,6 +56,10 @@ object Requests {
 
     fun bodyId(value: String?, field: String): UUID = uuidOrNull(value) ?: throw ApiException.invalid(field, "INVALID_FORMAT")
 
+    /** 인물 ID는 TMDB 인물 번호다. 형식이 틀리면 경로 ID와 같게 404다. */
+    fun personId(value: String): Long =
+        value.toLongOrNull()?.takeIf { it > 0 } ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
+
     fun idempotencyKey(value: String?): String {
         if (value == null) throw ApiException.invalid("Idempotency-Key", "REQUIRED")
         uuidOrNull(value) ?: throw ApiException.invalid("Idempotency-Key", "INVALID_FORMAT")

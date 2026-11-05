@@ -83,8 +83,9 @@ abstract class IntegrationTest {
     protected val parasite: UUID = id(10)
     protected val memories: UUID = id(11)
     protected val noRuntime: UUID = id(12)
-    protected val songKangHo: UUID = id(20)
-    protected val bongJoonHo: UUID = id(21)
+    // 인물 ID는 TMDB 인물 번호다. 실제 번호는 백필에서 들어오므로 테스트는 겹치지 않을 임시 번호를 쓴다.
+    protected val songKangHo: Long = 900_001
+    protected val bongJoonHo: Long = 900_002
     protected val member: UUID = id(30)
 
     protected fun id(n: Int): UUID = UUID.fromString("00000000-0000-7000-8000-%012d".format(n))
@@ -106,7 +107,7 @@ abstract class IntegrationTest {
     fun seed() {
         jdbc.execute(
             "TRUNCATE catalog.recent_searches, catalog.subject_cleanup_receipts, catalog.content_watch_providers, " +
-                "catalog.search_daily_counts, catalog.content_people, catalog.people, catalog.content_genres, catalog.contents, catalog.preference_options, catalog.ott_providers CASCADE",
+                "catalog.search_daily_counts, catalog.content_credits, catalog.people, catalog.content_genres, catalog.contents, catalog.preference_options, catalog.ott_providers CASCADE",
         )
         redis.execute { c -> c.serverCommands().flushDb(); null }
         clock.reset()
@@ -124,9 +125,10 @@ abstract class IntegrationTest {
         content(memories, "살인의 추억", 131, 2003, "2")
         content(noRuntime, "러닝타임 없는 작품", null, null, "3")
         jdbc.update("insert into catalog.content_genres values (?, ?), (?, ?), (?, ?)", parasite, drama, parasite, thriller, memories, thriller)
-        jdbc.update("insert into catalog.people values (?, '송강호'), (?, '봉준호')", songKangHo, bongJoonHo)
+        jdbc.update("insert into catalog.people (person_id, name) values (?, '송강호'), (?, '봉준호')", songKangHo, bongJoonHo)
         jdbc.update(
-            "insert into catalog.content_people values (?, ?, 'ACTOR', 0), (?, ?, 'DIRECTOR', 0), (?, ?, 'ACTOR', 0), (?, ?, 'DIRECTOR', 0)",
+            "insert into catalog.content_credits (content_id, person_id, role, billing_order) values " +
+                "(?, ?, 'cast', 0), (?, ?, 'director', null), (?, ?, 'cast', 0), (?, ?, 'director', null)",
             parasite, songKangHo, parasite, bongJoonHo, memories, songKangHo, memories, bongJoonHo,
         )
         jdbc.update(

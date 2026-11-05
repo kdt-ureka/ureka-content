@@ -36,6 +36,14 @@ class CatalogV1TablesTest {
         schema,
     )
 
+    private fun columnType(schema: String, table: String, column: String) = db.queryForObject(
+        "select data_type from information_schema.columns where table_schema = ? and table_name = ? and column_name = ?",
+        String::class.java,
+        schema,
+        table,
+        column,
+    )
+
     private fun columns(schema: String, table: String) = db.queryForList(
         "select column_name from information_schema.columns where table_schema = ? and table_name = ? order by column_name",
         String::class.java,
@@ -81,5 +89,17 @@ class CatalogV1TablesTest {
             String::class.java,
         )
         assertEquals("vector(1024)", type?.substringAfterLast('.'))
+    }
+
+    @Test
+    fun `인물과 크레딧이 ERD 구조로 바뀐다`() {
+        assertEquals(listOf("name", "original_name", "person_id", "profile_path"), columns("catalog", "people"))
+        assertEquals("bigint", columnType("catalog", "people", "person_id"))
+        assertEquals(
+            listOf("billing_order", "character_name", "content_id", "is_major_cast", "person_id", "role"),
+            columns("catalog", "content_credits"),
+        )
+        assertEquals("bigint", columnType("catalog", "content_credits", "person_id"))
+        assertEquals(0, tables("catalog").count { it == "content_people" })
     }
 }
