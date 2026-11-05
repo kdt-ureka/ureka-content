@@ -103,6 +103,20 @@ abstract class IntegrationTest {
         }
     }
 
+    /**
+     * 작품 한 편을 ERD v1.0 구조로 넣는다. 상영시간은 영화 상세에 들어간다.
+     * 지금 있는 작품은 모두 검색 대상이라 is_searchable을 켜고 제외 시각을 비운다.
+     */
+    protected fun content(id: UUID, title: String, runtime: Int? = null, year: Int? = null, description: String = "설명") {
+        jdbc.update(
+            "insert into catalog.contents (content_id, content_type, title, original_title, overview, release_year, initial_release_date, " +
+                "media_type, fetched_at_utc, is_searchable, search_excluded_at) " +
+                "values (?, 'movie', ?, ?, ?, ?, make_date(coalesce(?, 1900), 1, 1), 'movie', now(), true, null)",
+            id, title, title, description, year, year,
+        )
+        jdbc.update("insert into catalog.movie_details (content_id, runtime_minutes) values (?, ?)", id, runtime)
+    }
+
     @BeforeEach
     fun seed() {
         jdbc.execute(
@@ -119,11 +133,9 @@ abstract class IntegrationTest {
         option(id(6), "GENRE", "hidden", "숨김", movie, 2)
         jdbc.update("update catalog.preference_options set is_active = false where option_id = ?", id(6))
         jdbc.update("insert into catalog.ott_providers (ott_provider_id, code, name) values (?, 'netflix', '넷플릭스'), (?, 'watcha', '왓챠')", netflix, watcha)
-        fun content(id: UUID, title: String, runtime: Int?, year: Int?, external: String) =
-            jdbc.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title, description, runtime_minutes, release_year) values (?, 'test', 'movie', ?, ?, '설명', ?, ?)", id, external, title, runtime, year)
-        content(parasite, "기생충", 132, 2019, "1")
-        content(memories, "살인의 추억", 131, 2003, "2")
-        content(noRuntime, "러닝타임 없는 작품", null, null, "3")
+        content(parasite, "기생충", 132, 2019)
+        content(memories, "살인의 추억", 131, 2003)
+        content(noRuntime, "러닝타임 없는 작품", null, null)
         jdbc.update("insert into catalog.content_genres values (?, ?), (?, ?), (?, ?)", parasite, drama, parasite, thriller, memories, thriller)
         jdbc.update("insert into catalog.people (person_id, name) values (?, '송강호'), (?, '봉준호')", songKangHo, bongJoonHo)
         jdbc.update(

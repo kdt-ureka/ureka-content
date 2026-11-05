@@ -118,4 +118,19 @@ class CatalogV1TablesTest {
         )
         assertEquals(0, tables("catalog").count { it == "content_watch_providers" })
     }
+
+    @Test
+    fun `작품 원장이 ERD 구조로 바뀐다`() {
+        val now = columns("catalog", "contents")
+        assertEquals(
+            listOf(
+                "backdrop_path", "content_group", "content_id", "created_at", "fetched_at_utc", "initial_release_date", "is_adult",
+                "is_searchable", "manual_hidden", "media_type", "original_language", "original_title", "overview", "policy_excluded",
+                "popularity", "poster_path", "search_excluded_at", "status", "tagline", "title", "updated_at", "vote_average", "vote_count",
+            ),
+            now - listOf("content_type", "content_type_kind", "release_year"),
+        )
+        // 콘텐츠 유형 대응이 미결정이라 이 세 열은 아직 남는다.
+        assertEquals(listOf("content_type", "content_type_kind", "release_year"), now.filter { it in listOf("content_type", "content_type_kind", "release_year") })
+    }
 }

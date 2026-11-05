@@ -64,10 +64,11 @@ class MigrationV3Test {
         flyway("latest").migrate()
         flyway("latest").validate()
         for (table in listOf("watch_activities", "ignored_contents", "idempotency_keys")) assertFalse(tableExists(table), table)
-        val row = db.queryForMap("select title, original_title, certification from catalog.contents where content_id = ?", content)
+        // V9에서 원어 제목은 필수가 되고(없으면 제목), 관람등급은 영화 상세로 옮겨간다.
+        val row = db.queryForMap("select title, original_title from catalog.contents where content_id = ?", content)
         assertEquals("기생충", row["title"])
-        assertNull(row["original_title"])
-        assertNull(row["certification"])
+        assertEquals("기생충", row["original_title"])
+        assertNull(db.queryForMap("select certification_kr_raw from catalog.movie_details where content_id = ?", content)["certification_kr_raw"])
         assertEquals(1, db.queryForObject("select count(*) from catalog.recent_searches", Int::class.java))
     }
 
@@ -84,7 +85,7 @@ class MigrationV3Test {
         fillVersionTwo()
         flyway("latest").migrate()
         val indexes = db.queryForList("select indexdef from pg_indexes where schemaname = 'catalog' and tablename = 'search_daily_counts'", String::class.java)
-        assertTrue(indexes.any { it.contains("(search_date, count DESC)") }, indexes.toString())
+        assertTrue(indexes.any { it.contains("(search_date, search_count DESC)") }, indexes.toString())
     }
 
     @Test

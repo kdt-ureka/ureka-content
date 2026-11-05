@@ -45,7 +45,7 @@ class ConcurrentDeleteTest : IntegrationTest() {
 
     @Test
     fun `삭제로 항목이 줄어도 다음 페이지 커서는 유지한다`() {
-        jdbc.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title) values (?, 'test', 'movie', '9', '추억의 작품')", id(13))
+        content(id(13), "추억의 작품")
         try {
             doReturn(emptyMap<String, ContentSummary>()).`when`(spy).summaries(anyCollection())
             val r = search("q=${q("추억")}&limit=1")

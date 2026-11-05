@@ -67,7 +67,7 @@ class SearchApiTest : IntegrationTest() {
     fun `커서로 다음 페이지를 읽고 잘못된 커서는 400이다`() {
         val first = search("q=${q("의")}&limit=1")
         assertEquals(1, first.data.path("items").size())
-        jdbc.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title) values (?, 'test', 'movie', '9', '추억의 작품')", id(13))
+        content(id(13), "추억의 작품")
         val page = search("q=${q("추억")}&limit=1")
         val cursor = page.data.path("nextCursor").asText()
         val next = search("q=${q("추억")}&limit=1&cursor=$cursor")

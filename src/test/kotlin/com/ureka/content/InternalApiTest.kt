@@ -103,7 +103,8 @@ class InternalApiTest : IntegrationTest() {
 
     @Test
     fun `작품 내부 조회는 봉투 없이 명세의 키만 돌려주고 없는 ID는 뺀다`() {
-        jdbc.update("update catalog.contents set original_title = 'Parasite', certification = '15' where content_id = ?", parasite)
+        jdbc.update("update catalog.contents set original_title = 'Parasite' where content_id = ?", parasite)
+        jdbc.update("update catalog.movie_details set certification_kr_normalized = '15' where content_id = ?", parasite)
         val body = contents("contentIds=$parasite&contentIds=${id(99)}").body
         assertEquals(setOf("items"), body.fieldNames().asSequence().toSet())
         val item = body.path("items").single()

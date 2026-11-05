@@ -60,3 +60,5 @@ ureka:
     internal-token: ${INTERNAL_SERVICE_TOKEN:}
   content:
     sweep-interval: ${CONTENT_SWEEP_INTERVAL:PT10M}
+    # 포스터·배경은 상대경로로 저장한다. 이 주소를 앞에 붙여 완성한다.
+    image-base-url: ${IMAGE_BASE_URL:https://image.tmdb.org/t/p/w500}

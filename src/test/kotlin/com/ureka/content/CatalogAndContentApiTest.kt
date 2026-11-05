@@ -64,7 +64,8 @@ class CatalogAndContentApiTest : IntegrationTest() {
 
     @Test
     fun `작품 상세는 명세의 필드만 돌려준다`() {
-        jdbc.update("update catalog.contents set original_title = 'Parasite', certification = '15' where content_id = ?", parasite)
+        jdbc.update("update catalog.contents set original_title = 'Parasite' where content_id = ?", parasite)
+        jdbc.update("update catalog.movie_details set certification_kr_normalized = '15' where content_id = ?", parasite)
         val content = call("GET", "/api/content/v1/contents/$parasite").data.path("content")
         assertEquals(
             setOf(
@@ -91,10 +92,12 @@ class CatalogAndContentApiTest : IntegrationTest() {
     @Test
     fun `값이 없는 상세 필드는 null로 유지한다`() {
         val content = call("GET", "/api/content/v1/contents/$noRuntime").data.path("content")
-        for (field in listOf("runtimeMinutes", "releaseYear", "originalTitle", "certification")) {
+        for (field in listOf("runtimeMinutes", "releaseYear", "certification")) {
             assertTrue(content.has(field), field)
             assertTrue(content.path(field).isNull, field)
         }
+        // originalTitle은 ERD v1.0에서 필수라 원어 제목이 없으면 제목과 같은 값이 온다.
+        assertEquals("러닝타임 없는 작품", content.path("originalTitle").asText())
     }
 
     @Test

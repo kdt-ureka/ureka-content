@@ -1,5 +1,6 @@
 package com.ureka.content
 
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
@@ -12,18 +13,32 @@ import java.util.UUID
 data class SearchRow(val kind: String, val id: String)
 
 @Repository
-class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = null) {
+class ContentRepository(
+    private val jdbc: JdbcClient,
+    template: JdbcTemplate? = null,
+    // 포스터·배경 경로는 TMDB 상대경로다. 이 주소를 앞에 붙여 완성한다.
+    @Value("\${ureka.content.image-base-url:https://image.tmdb.org/t/p/w500}") private val imageBaseUrl: String = "",
+) {
     /** 검색어 집계는 오래 기다리지 않는다. Spring 6의 JdbcClient에는 문장별 시간 제한이 없어 별도 템플릿으로 건다 */
     private val countJdbc = template?.dataSource
         ?.let { JdbcClient.create(JdbcTemplate(it).apply { queryTimeout = SEARCH_COUNT_TIMEOUT_SECONDS }) } ?: jdbc
 
+    // 상영시간과 관람등급은 영화 상세에 있다. TV는 행이 없어 null이 된다.
     private val summarySql = """
-        select c.content_id, c.title, c.original_title, t.option_id as content_type_id, c.runtime_minutes, c.description, c.poster_url,
-               c.release_year, c.certification,
+        select c.content_id, c.title, c.original_title, t.option_id as content_type_id, m.runtime_minutes, c.overview, c.poster_path,
+               c.release_year, coalesce(m.certification_kr_normalized, m.certification_kr_raw) as certification,
                array(select g.genre_id::text from catalog.content_genres g where g.content_id = c.content_id order by g.genre_id) as genre_ids
         from catalog.contents c
         join catalog.preference_options t on t.kind = c.content_type_kind and t.code = c.content_type
+        left join catalog.movie_details m on m.content_id = c.content_id
     """.trimIndent()
+
+    /** 상대경로면 이미지 주소를 앞에 붙인다. 이미 전체 주소인 값은 그대로 쓴다. */
+    private fun imageUrl(path: String?) = when {
+        path == null -> null
+        path.startsWith("/") -> imageBaseUrl.trimEnd('/') + path
+        else -> path
+    }
 
     private fun summary(rs: ResultSet) = ContentSummary(
         contentId = rs.getString("content_id"),
@@ -32,9 +47,9 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
         releaseYear = rs.getObject("release_year") as Int?,
         contentTypeId = rs.getString("content_type_id"),
         genreIds = (rs.getArray("genre_ids").array as Array<*>).map { it.toString() },
-        runtimeMinutes = rs.getObject("runtime_minutes") as Int?,
-        description = rs.getString("description"),
-        posterUrl = rs.getString("poster_url"),
+        runtimeMinutes = (rs.getObject("runtime_minutes") as Number?)?.toInt(),
+        description = rs.getString("overview"),
+        posterUrl = imageUrl(rs.getString("poster_path")),
         certification = rs.getString("certification"),
     )
 
@@ -117,7 +132,8 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
             """
             with hits as (
                 select 'content' as kind, content_id::text as id, similarity(title, :q) as score
-                from catalog.contents where title ilike :like
+                -- 검색 제외된 작품은 빼고 찾는다. 성인물(is_adult)은 미결정이라 아직 걸러내지 않는다.
+                from catalog.contents where title ilike :like and is_searchable and not manual_hidden and not policy_excluded
                 union all
                 -- ERD의 cast를 API의 actor로 바꾼다. creator는 API에 해당 종류가 없어 검색에 걸리지 않는다.
                 select case cp.role when 'cast' then 'actor' else cp.role end, p.person_id::text, similarity(p.name, :q)
@@ -134,14 +150,14 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
     fun incrementSearchCount(date: LocalDate, query: String) {
         countJdbc.sql(
             """
-            insert into catalog.search_daily_counts as s (search_date, query, count) values (?, ?, 1)
-            on conflict (search_date, query) do update set count = s.count + 1
+            insert into catalog.search_daily_counts as s (search_date, query, search_count) values (?, ?, 1)
+            on conflict (search_date, query) do update set search_count = s.search_count + 1
             """.trimIndent(),
         ).params(date, query).update()
     }
 
     fun popularSearches(date: LocalDate, limit: Int): List<String> = jdbc.sql(
-        "select query from catalog.search_daily_counts where search_date = ? order by count desc, query limit ?",
+        "select query from catalog.search_daily_counts where search_date = ? order by search_count desc, query limit ?",
     ).params(date, limit).query { rs, _ -> rs.getString(1) }.list()
 
     fun deleteSearchCountsBefore(date: LocalDate): Int =

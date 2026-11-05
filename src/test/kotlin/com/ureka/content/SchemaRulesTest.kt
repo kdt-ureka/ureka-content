@@ -21,7 +21,8 @@ class SchemaRulesTest : IntegrationTest() {
     @Test
     fun `콘텐츠 유형 선택지가 없는 작품은 적재되지 않는다`() {
         rejected(
-            "insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title) values (?, 'test', 'unknown', '77', '유형 없음')",
+            "insert into catalog.contents (content_id, content_type, title, original_title, overview, media_type, fetched_at_utc) " +
+                "values (?, 'unknown', '유형 없음', '유형 없음', '설명', 'movie', now())",
             id(77),
         )
         assertEquals(movie.toString(), call("GET", "/api/content/v1/contents/$parasite").data.path("content").path("contentTypeId").asText())

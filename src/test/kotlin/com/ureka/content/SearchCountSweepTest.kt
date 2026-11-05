@@ -13,7 +13,7 @@ class SearchCountSweepTest : IntegrationTest() {
     @Autowired private lateinit var maintenance: ContentMaintenance
 
     private fun add(date: String) =
-        jdbc.update("insert into catalog.search_daily_counts (search_date, query, count) values (?, '기생충', 1)", LocalDate.parse(date))
+        jdbc.update("insert into catalog.search_daily_counts (search_date, query, search_count) values (?, '기생충', 1)", LocalDate.parse(date))
 
     private fun dates() = jdbc.queryForList("select search_date::text from catalog.search_daily_counts order by search_date", String::class.java)
 
@@ -42,7 +42,7 @@ class SearchCountSweepTest : IntegrationTest() {
 class SearchCountScheduledSweepTest : IntegrationTest() {
     @Test
     fun `스케줄이 오래된 집계를 스스로 지운다`() {
-        jdbc.update("insert into catalog.search_daily_counts (search_date, query, count) values ('2026-10-01', '기생충', 1)")
+        jdbc.update("insert into catalog.search_daily_counts (search_date, query, search_count) values ('2026-10-01', '기생충', 1)")
         val deadline = System.nanoTime() + 5_000_000_000
         while (jdbc.queryForObject("select count(*) from catalog.search_daily_counts", Int::class.java) != 0) {
             check(System.nanoTime() < deadline) { "스케줄이 집계를 지우지 않았다" }

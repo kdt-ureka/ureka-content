@@ -20,13 +20,13 @@ class PopularSearchTest : IntegrationTest() {
     private fun search(query: String) = call("GET", "/api/content/v1/search?$query")
 
     private fun count(query: String, date: LocalDate = today): Long = jdbc.queryForList(
-        "select count from catalog.search_daily_counts where search_date = ? and query = ?", Long::class.java, date, query,
+        "select search_count from catalog.search_daily_counts where search_date = ? and query = ?", Long::class.java, date, query,
     ).singleOrNull() ?: 0
 
     private fun rows() = jdbc.queryForObject("select count(*) from catalog.search_daily_counts", Int::class.java)
 
     private fun addCount(date: LocalDate, query: String, count: Long) =
-        jdbc.update("insert into catalog.search_daily_counts (search_date, query, count) values (?, ?, ?)", date, query, count)
+        jdbc.update("insert into catalog.search_daily_counts (search_date, query, search_count) values (?, ?, ?)", date, query, count)
 
     private fun popular() = call("GET", "/api/content/v1/popular-searches")
 
@@ -90,7 +90,7 @@ class PopularSearchTest : IntegrationTest() {
 
     @Test
     fun `커서로 다음 페이지를 읽는 것은 새 검색이 아니다`() {
-        jdbc.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title) values (?, 'test', 'movie', '9', '추억의 작품')", id(13))
+        content(id(13), "추억의 작품")
         val first = search("q=${q("추억")}&limit=1")
         assertEquals(200, search("q=${q("추억")}&limit=1&cursor=${first.data.path("nextCursor").asText()}").status)
         awaitSearchCounts()
