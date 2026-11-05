@@ -102,4 +102,20 @@ class CatalogV1TablesTest {
         assertEquals("bigint", columnType("catalog", "content_credits", "person_id"))
         assertEquals(0, tables("catalog").count { it == "content_people" })
     }
+
+    @Test
+    fun `OTT 제공자와 제공 상태가 ERD 구조로 바뀐다`() {
+        assertEquals(
+            listOf("code", "created_at", "home_url", "is_active", "name", "ott_provider_id", "tmdb_provider_id", "updated_at"),
+            columns("catalog", "ott_providers"),
+        )
+        assertEquals(
+            listOf(
+                "consecutive_misses", "content_id", "external_url", "first_seen_at", "is_available", "last_changed_at",
+                "last_missed_run_id", "last_seen_at", "last_seen_run_id", "offer_type", "ott_provider_id", "region", "url_checked_at",
+            ),
+            columns("catalog", "content_ott_availability"),
+        )
+        assertEquals(0, tables("catalog").count { it == "content_watch_providers" })
+    }
 }

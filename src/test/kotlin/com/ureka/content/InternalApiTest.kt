@@ -146,11 +146,15 @@ class InternalApiTest : IntegrationTest() {
 
     @Test
     fun `작품 카드는 시청처를 한 번의 쿼리로 읽고 요청 순서를 유지한다`() {
-        jdbc.update("insert into catalog.content_watch_providers (content_id, ott_id, target_url, available) values (?, ?, 'https://watcha.test/2', true)", memories, watcha)
+        jdbc.update(
+            "insert into catalog.content_ott_availability (content_id, ott_provider_id, external_url, is_available, first_seen_at, last_seen_at, last_changed_at) " +
+                "values (?, ?, 'https://watcha.test/2', true, now(), now(), now())",
+            memories, watcha,
+        )
         clearInvocations(jdbcClient)
         val r = contents("contentIds=$memories&contentIds=$noRuntime&contentIds=$parasite")
         val providerQueries = mockingDetails(jdbcClient).invocations.count {
-            it.method.name == "sql" && it.getArgument<String>(0).contains("content_watch_providers")
+            it.method.name == "sql" && it.getArgument<String>(0).contains("content_ott_availability")
         }
         assertEquals(1, providerQueries)
         assertEquals(listOf("살인의 추억", "러닝타임 없는 작품", "기생충"), titles(r))

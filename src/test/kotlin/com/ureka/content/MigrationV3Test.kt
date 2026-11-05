@@ -40,7 +40,8 @@ class MigrationV3Test {
     private fun fillVersionTwo() {
         flyway("2").migrate()
         db.update("insert into catalog.preference_options (option_id, kind, code, label) values (?, 'CONTENT_TYPE', 'movie', '영화')", movie)
-        db.update("insert into catalog.ott_providers (ott_id, code, name) values (?, 'netflix', '넷플릭스')", netflix)
+        // V2 시점이라 열 이름은 아직 ott_id다. V8에서 ott_provider_id로 바뀐다.
+        db.update("insert into catalog.ott_providers (ott_id, code, name) values (?, 'NETFLIX', '넷플릭스')", netflix)
         db.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title) values (?, 'test', 'movie', '1', '기생충')", content)
         db.update(
             "insert into catalog.watch_activities (actor_id, content_id, first_watch_clicked_at, last_watch_clicked_at, last_ott_id) values (?, ?, ?, ?, ?)",
@@ -87,7 +88,7 @@ class MigrationV3Test {
     }
 
     @Test
-    fun `검색 집계 표의 키는 날짜와 검색어이고 ERD 차이로 ott_id 열은 남긴다`() {
+    fun `검색 집계 표의 키는 날짜와 검색어이고 OTT 제공자 열 이름은 ERD를 따른다`() {
         fillVersionTwo()
         flyway("latest").migrate()
         val key = db.queryForList(
@@ -95,6 +96,6 @@ class MigrationV3Test {
             String::class.java,
         )
         assertEquals(listOf("search_date", "query"), key)
-        assertEquals(1, db.queryForObject("select count(*) from information_schema.columns where table_schema = 'catalog' and table_name = 'ott_providers' and column_name = 'ott_id'", Int::class.java))
+        assertEquals(1, db.queryForObject("select count(*) from information_schema.columns where table_schema = 'catalog' and table_name = 'ott_providers' and column_name = 'ott_provider_id'", Int::class.java))
     }
 }

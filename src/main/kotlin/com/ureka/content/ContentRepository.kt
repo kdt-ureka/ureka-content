@@ -46,7 +46,7 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
         "select option_id::text, label, is_available from catalog.preference_options where kind = 'CONTENT_TYPE' and is_active order by sort_order, option_id",
     ).query { rs, _ -> ContentTypeOption(rs.getString(1), rs.getString(2), rs.getBoolean(3)) }.list()
 
-    fun activeOtts(): List<OttOption> = jdbc.sql("select ott_id::text, name from catalog.ott_providers where is_active order by name")
+    fun activeOtts(): List<OttOption> = jdbc.sql("select ott_provider_id::text, name from catalog.ott_providers where is_active order by name")
         .query { rs, _ -> OttOption(rs.getString(1), rs.getString(2)) }.list()
 
     fun summaries(ids: Collection<UUID>): Map<String, ContentSummary> {
@@ -88,17 +88,22 @@ class ContentRepository(private val jdbc: JdbcClient, template: JdbcTemplate? = 
         if (contentIds.isEmpty()) return emptyMap()
         return jdbc.sql(
             """
-            select w.content_id::text, o.ott_id::text, o.code, o.name, w.available
-            from catalog.content_watch_providers w join catalog.ott_providers o on o.ott_id = w.ott_id
-            where w.content_id in (:ids) order by o.name, o.ott_id
+            select w.content_id::text, o.ott_provider_id::text, o.code, o.name, w.is_available
+            from catalog.content_ott_availability w join catalog.ott_providers o on o.ott_provider_id = w.ott_provider_id
+            where w.content_id in (:ids) order by o.name, o.ott_provider_id
             """.trimIndent(),
         ).param("ids", contentIds).query { rs, _ ->
             rs.getString(1) to WatchProvider(rs.getString(2), rs.getString(3), rs.getString(4), rs.getBoolean(5))
         }.list().groupBy({ it.first }, { it.second })
     }
 
+    /** 작품별 주소가 없으면 제공자 홈으로 보낸다(API 명세 INT-CONTENT-003). */
     fun availableLink(contentId: UUID, providerId: UUID): String? = jdbc.sql(
-        "select target_url from catalog.content_watch_providers where content_id = ? and ott_id = ? and available",
+        """
+        select coalesce(a.external_url, o.home_url)
+        from catalog.content_ott_availability a join catalog.ott_providers o on o.ott_provider_id = a.ott_provider_id
+        where a.content_id = ? and a.ott_provider_id = ? and a.is_available
+        """.trimIndent(),
     ).params(contentId, providerId).query { rs, _ -> rs.getString(1) }.optional().orElse(null)
 
     /** 트랜잭션이 끝나면 풀린다. 같은 이름의 작업을 인스턴스 사이에서도 직렬화한다. */

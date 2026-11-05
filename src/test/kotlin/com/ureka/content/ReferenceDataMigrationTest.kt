@@ -32,8 +32,8 @@ class ReferenceDataMigrationTest {
     @Test
     fun `OTT 8개가 들어간다`() {
         assertEquals(
-            listOf("NETFLIX", "TVING", "COUPANG", "DISNEY", "WAVVE", "WATCHA", "LAFTEL", "ETC"),
-            db.queryForList("select code from catalog.ott_providers order by ott_id", String::class.java),
+            listOf("netflix", "tving", "coupang", "disney", "wavve", "watcha", "laftel", "etc"),
+            db.queryForList("select code from catalog.ott_providers order by ott_provider_id", String::class.java),
         )
     }
 

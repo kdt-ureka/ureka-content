@@ -106,7 +106,7 @@ abstract class IntegrationTest {
     @BeforeEach
     fun seed() {
         jdbc.execute(
-            "TRUNCATE catalog.recent_searches, catalog.subject_cleanup_receipts, catalog.content_watch_providers, " +
+            "TRUNCATE catalog.recent_searches, catalog.subject_cleanup_receipts, catalog.content_ott_availability, " +
                 "catalog.search_daily_counts, catalog.content_credits, catalog.people, catalog.content_genres, catalog.contents, catalog.preference_options, catalog.ott_providers CASCADE",
         )
         redis.execute { c -> c.serverCommands().flushDb(); null }
@@ -118,7 +118,7 @@ abstract class IntegrationTest {
         option(thriller, "GENRE", "thriller", "스릴러", movie, 1)
         option(id(6), "GENRE", "hidden", "숨김", movie, 2)
         jdbc.update("update catalog.preference_options set is_active = false where option_id = ?", id(6))
-        jdbc.update("insert into catalog.ott_providers (ott_id, code, name) values (?, 'netflix', '넷플릭스'), (?, 'watcha', '왓챠')", netflix, watcha)
+        jdbc.update("insert into catalog.ott_providers (ott_provider_id, code, name) values (?, 'netflix', '넷플릭스'), (?, 'watcha', '왓챠')", netflix, watcha)
         fun content(id: UUID, title: String, runtime: Int?, year: Int?, external: String) =
             jdbc.update("insert into catalog.contents (content_id, catalog_source, content_type, external_work_id, title, description, runtime_minutes, release_year) values (?, 'test', 'movie', ?, ?, '설명', ?, ?)", id, external, title, runtime, year)
         content(parasite, "기생충", 132, 2019, "1")
@@ -132,7 +132,8 @@ abstract class IntegrationTest {
             parasite, songKangHo, parasite, bongJoonHo, memories, songKangHo, memories, bongJoonHo,
         )
         jdbc.update(
-            "insert into catalog.content_watch_providers (content_id, ott_id, target_url, available) values (?, ?, 'https://netflix.test/1', true), (?, ?, 'https://watcha.test/1', false)",
+            "insert into catalog.content_ott_availability (content_id, ott_provider_id, external_url, is_available, first_seen_at, last_seen_at, last_changed_at) values " +
+                "(?, ?, 'https://netflix.test/1', true, now(), now(), now()), (?, ?, 'https://watcha.test/1', false, now(), now(), now())",
             parasite, netflix, parasite, watcha,
         )
     }
