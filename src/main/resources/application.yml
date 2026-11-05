@@ -29,6 +29,12 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+  jpa:
+    # 표 구조는 Flyway가 만든다. 하이버네이트는 절대 손대지 않는다.
+    hibernate:
+      ddl-auto: none
+    # 요청이 끝날 때까지 DB 연결을 쥐고 있지 않는다.
+    open-in-view: false
 
 springdoc:
   # 운영에는 켜지 않는다. 로컬과 dev에서 API_DOCS_ENABLED=true로 켠다.
