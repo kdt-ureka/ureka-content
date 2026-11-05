@@ -1,9 +1,18 @@
 package com.ureka.content
 
+import com.querydsl.jpa.impl.JPAQueryFactory
+import com.ureka.content.jpa.QContentOttAvailabilityEntity
+import com.ureka.content.jpa.QOttProviderEntity
+import com.ureka.content.jpa.QPersonEntity
+import com.ureka.content.jpa.QPreferenceOptionEntity
+import com.ureka.content.jpa.QRecentSearchEntity
+import com.ureka.content.jpa.QSearchDailyCountEntity
+import com.ureka.content.jpa.QSubjectCleanupReceiptEntity
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
@@ -12,8 +21,16 @@ import java.util.UUID
 
 data class SearchRow(val kind: String, val id: String)
 
+/**
+ * 읽기와 지우기는 QueryDSL로 쓴다. 다음 셋은 JPQL로 표현할 수 없어 네이티브 SQL로 남겨 뒀다.
+ *
+ * - `on conflict ... do update` (검색어 집계, 최근 검색어, 정리 접수) — PostgreSQL 전용 문법이다
+ * - `pg_advisory_xact_lock` — PostgreSQL 전용 함수다
+ * - 통합 검색의 `union all` — JPQL에 집합 연산이 없다. 점수 순서와 커서를 한 번에 맞춰야 해서 나눌 수도 없다
+ */
 @Repository
 class ContentRepository(
+    private val query: JPAQueryFactory,
     private val jdbc: JdbcClient,
     template: JdbcTemplate? = null,
     // 포스터·배경 경로는 TMDB 상대경로다. 이 주소를 앞에 붙여 완성한다.
@@ -53,16 +70,35 @@ class ContentRepository(
         certification = rs.getString("certification"),
     )
 
-    fun options(kind: String): List<Triple<String, String, String?>> = jdbc.sql(
-        "select option_id::text, label, parent_option_id::text from catalog.preference_options where kind = ? and is_active order by sort_order, option_id",
-    ).param(kind).query { rs, _ -> Triple(rs.getString(1), rs.getString(2), rs.getString(3)) }.list()
+    fun options(kind: String): List<Triple<String, String, String?>> {
+        val o = QPreferenceOptionEntity.preferenceOptionEntity
+        return query.select(o.optionId, o.label, o.parentOptionId)
+            .from(o)
+            .where(o.kind.eq(kind), o.isActive.isTrue)
+            .orderBy(o.sortOrder.asc(), o.optionId.asc())
+            .fetch()
+            .map { Triple(it.get(o.optionId).toString(), it.get(o.label)!!, it.get(o.parentOptionId)?.toString()) }
+    }
 
-    fun contentTypes(): List<ContentTypeOption> = jdbc.sql(
-        "select option_id::text, label, is_available from catalog.preference_options where kind = 'CONTENT_TYPE' and is_active order by sort_order, option_id",
-    ).query { rs, _ -> ContentTypeOption(rs.getString(1), rs.getString(2), rs.getBoolean(3)) }.list()
+    fun contentTypes(): List<ContentTypeOption> {
+        val o = QPreferenceOptionEntity.preferenceOptionEntity
+        return query.select(o.optionId, o.label, o.isAvailable)
+            .from(o)
+            .where(o.kind.eq("CONTENT_TYPE"), o.isActive.isTrue)
+            .orderBy(o.sortOrder.asc(), o.optionId.asc())
+            .fetch()
+            .map { ContentTypeOption(it.get(o.optionId).toString(), it.get(o.label)!!, it.get(o.isAvailable)!!) }
+    }
 
-    fun activeOtts(): List<OttOption> = jdbc.sql("select ott_provider_id::text, name from catalog.ott_providers where is_active order by name")
-        .query { rs, _ -> OttOption(rs.getString(1), rs.getString(2)) }.list()
+    fun activeOtts(): List<OttOption> {
+        val o = QOttProviderEntity.ottProviderEntity
+        return query.select(o.ottProviderId, o.name)
+            .from(o)
+            .where(o.isActive.isTrue)
+            .orderBy(o.name.asc())
+            .fetch()
+            .map { OttOption(it.get(o.ottProviderId).toString(), it.get(o.name)!!) }
+    }
 
     fun summaries(ids: Collection<UUID>): Map<String, ContentSummary> {
         if (ids.isEmpty()) return emptyMap()
@@ -83,12 +119,19 @@ class ContentRepository(
 
     fun persons(ids: Collection<Long>): Map<String, Person> {
         if (ids.isEmpty()) return emptyMap()
-        return jdbc.sql("select person_id::text, coalesce(name, original_name) from catalog.people where person_id in (:ids)").param("ids", ids)
-            .query { rs, _ -> Person(rs.getString(1), rs.getString(2)) }.list().associateBy { it.personId }
+        val p = QPersonEntity.personEntity
+        return query.select(p.personId, p.name, p.originalName)
+            .from(p)
+            .where(p.personId.`in`(ids))
+            .fetch()
+            // 표에 name과 original_name 중 하나는 반드시 있다는 제약이 걸려 있다.
+            .associate { it.get(p.personId).toString() to Person(it.get(p.personId).toString(), it.get(p.name) ?: it.get(p.originalName)!!) }
     }
 
-    fun personExists(id: Long): Boolean =
-        jdbc.sql("select count(*) from catalog.people where person_id = ?").param(id).query(Long::class.java).single() > 0
+    fun personExists(id: Long): Boolean {
+        val p = QPersonEntity.personEntity
+        return query.selectOne().from(p).where(p.personId.eq(id)).fetchFirst() != null
+    }
 
     fun contentsOfPerson(id: Long, limit: Int, offset: Long): List<ContentSummary> = jdbc.sql(
         """
@@ -113,13 +156,16 @@ class ContentRepository(
     }
 
     /** 작품별 주소가 없으면 제공자 홈으로 보낸다(API 명세 INT-CONTENT-003). */
-    fun availableLink(contentId: UUID, providerId: UUID): String? = jdbc.sql(
-        """
-        select coalesce(a.external_url, o.home_url)
-        from catalog.content_ott_availability a join catalog.ott_providers o on o.ott_provider_id = a.ott_provider_id
-        where a.content_id = ? and a.ott_provider_id = ? and a.is_available
-        """.trimIndent(),
-    ).params(contentId, providerId).query { rs, _ -> rs.getString(1) }.optional().orElse(null)
+    fun availableLink(contentId: UUID, providerId: UUID): String? {
+        val a = QContentOttAvailabilityEntity.contentOttAvailabilityEntity
+        val o = QOttProviderEntity.ottProviderEntity
+        return query.select(a.externalUrl, o.homeUrl)
+            .from(a)
+            .join(o).on(o.ottProviderId.eq(a.ottProviderId))
+            .where(a.contentId.eq(contentId), a.ottProviderId.eq(providerId), a.isAvailable.isTrue)
+            .fetchFirst()
+            ?.let { it.get(a.externalUrl) ?: it.get(o.homeUrl) }
+    }
 
     /** 트랜잭션이 끝나면 풀린다. 같은 이름의 작업을 인스턴스 사이에서도 직렬화한다. */
     fun lock(name: String) {
@@ -156,16 +202,31 @@ class ContentRepository(
         ).params(date, query).update()
     }
 
-    fun popularSearches(date: LocalDate, limit: Int): List<String> = jdbc.sql(
-        "select query from catalog.search_daily_counts where search_date = ? order by search_count desc, query limit ?",
-    ).params(date, limit).query { rs, _ -> rs.getString(1) }.list()
+    fun popularSearches(date: LocalDate, limit: Int): List<String> {
+        val s = QSearchDailyCountEntity.searchDailyCountEntity
+        return query.select(s.query)
+            .from(s)
+            .where(s.searchDate.eq(date))
+            .orderBy(s.searchCount.desc(), s.query.asc())
+            .limit(limit.toLong())
+            .fetch()
+    }
 
-    fun deleteSearchCountsBefore(date: LocalDate): Int =
-        jdbc.sql("delete from catalog.search_daily_counts where search_date < ?").param(date).update()
+    @Transactional
+    fun deleteSearchCountsBefore(date: LocalDate): Int {
+        val s = QSearchDailyCountEntity.searchDailyCountEntity
+        return query.delete(s).where(s.searchDate.lt(date)).execute().toInt()
+    }
 
-    fun recent(userId: UUID): List<RecentSearch> = jdbc.sql(
-        "select recent_search_id::text, query, searched_at from catalog.recent_searches where user_id = ? order by searched_at desc, recent_search_id desc",
-    ).param(userId).query { rs, _ -> RecentSearch(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant()) }.list()
+    fun recent(userId: UUID): List<RecentSearch> {
+        val r = QRecentSearchEntity.recentSearchEntity
+        return query.select(r.recentSearchId, r.query, r.searchedAt)
+            .from(r)
+            .where(r.userId.eq(userId))
+            .orderBy(r.searchedAt.desc(), r.recentSearchId.desc())
+            .fetch()
+            .map { RecentSearch(it.get(r.recentSearchId).toString(), it.get(r.query)!!, it.get(r.searchedAt)!!) }
+    }
 
     fun saveRecent(id: UUID, userId: UUID, query: String, at: Instant) {
         jdbc.sql(
@@ -182,20 +243,26 @@ class ContentRepository(
         ).params(userId, userId).update()
     }
 
-    fun deleteRecent(userId: UUID, id: UUID): Int =
-        jdbc.sql("delete from catalog.recent_searches where user_id = ? and recent_search_id = ?").params(userId, id).update()
+    @Transactional
+    fun deleteRecent(userId: UUID, id: UUID): Int {
+        val r = QRecentSearchEntity.recentSearchEntity
+        return query.delete(r).where(r.userId.eq(userId), r.recentSearchId.eq(id)).execute().toInt()
+    }
 
+    @Transactional
     fun deleteAllRecent(userId: UUID) {
-        jdbc.sql("delete from catalog.recent_searches where user_id = ?").param(userId).update()
+        val r = QRecentSearchEntity.recentSearchEntity
+        query.delete(r).where(r.userId.eq(userId)).execute()
     }
 
     /** 이미 끝난 정리 요청이면 요청 ID를 돌려준다. 같은 주체를 다른 요청 ID로 또 정리하지는 않는다. */
-    fun completedCleanup(kind: String, subjectId: UUID): UUID? = jdbc
-        .sql("select cleanup_request_id from catalog.subject_cleanup_receipts where subject_kind = ? and subject_id = ? and status = 'COMPLETED'")
-        .params(kind, subjectId)
-        .query(UUID::class.java)
-        .optional()
-        .orElse(null)
+    fun completedCleanup(kind: String, subjectId: UUID): UUID? {
+        val r = QSubjectCleanupReceiptEntity.subjectCleanupReceiptEntity
+        return query.select(r.cleanupRequestId)
+            .from(r)
+            .where(r.subjectKind.eq(kind), r.subjectId.eq(subjectId), r.status.eq("COMPLETED"))
+            .fetchFirst()
+    }
 
     /** 쓰기를 막고 정리를 시작한 사실을 남긴다. 같은 주체를 다시 부르면 요청 ID만 바꾼다. */
     fun blockSubject(requestId: UUID, kind: String, subjectId: UUID, at: Instant) {
@@ -209,10 +276,14 @@ class ContentRepository(
         ).params(subjectId, kind, requestId, Timestamp.from(at)).update()
     }
 
+    @Transactional
     fun completeCleanup(kind: String, subjectId: UUID, at: Instant) {
-        jdbc.sql("update catalog.subject_cleanup_receipts set status = 'COMPLETED', completed_at = ? where subject_kind = ? and subject_id = ?")
-            .params(Timestamp.from(at), kind, subjectId)
-            .update()
+        val r = QSubjectCleanupReceiptEntity.subjectCleanupReceiptEntity
+        query.update(r)
+            .set(r.status, "COMPLETED")
+            .set(r.completedAt, at)
+            .where(r.subjectKind.eq(kind), r.subjectId.eq(subjectId))
+            .execute()
     }
 
     private companion object {

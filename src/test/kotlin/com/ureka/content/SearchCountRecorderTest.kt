@@ -2,6 +2,7 @@ package com.ureka.content
 
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
+import com.querydsl.jpa.impl.JPAQueryFactory
 import org.mockito.Mockito.mock
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
@@ -13,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 class SearchCountRecorderTest {
     private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(1))
-    private val recorder = SearchCountRecorder(ContentRepository(mock(JdbcClient::class.java)), Clock.systemUTC(), worker)
+    private val recorder = SearchCountRecorder(ContentRepository(mock(JPAQueryFactory::class.java), mock(JdbcClient::class.java)), Clock.systemUTC(), worker)
 
     @Test
     fun `대기열이 차면 기다리지 않고 버린다`() {
