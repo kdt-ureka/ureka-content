@@ -22,7 +22,8 @@ jobs:
     # 통합 테스트가 쓰는 테스트용 PostgreSQL(54329)과 Redis(63799). scripts/test-env.sh와 같은 포트다.
     services:
       postgres:
-        image: postgres:16
+        # V6 migration이 pgvector 확장을 만든다. 로컬 scripts/test-env.sh와 같은 PostgreSQL 18 + pgvector.
+        image: pgvector/pgvector:pg18
         env:
           POSTGRES_USER: postgres
           POSTGRES_HOST_AUTH_METHOD: trust
