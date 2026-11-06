@@ -127,9 +127,10 @@ class ContentRepository(
         return query.select(o.ottProviderId, o.name)
             .from(o)
             .where(o.isActive.isTrue)
-            .orderBy(o.name.asc())
             .fetch()
             .map { OttOption(it.get(o.ottProviderId).toString(), it.get(o.name)!!) }
+            // DB 정렬(collation)은 환경마다 한글 순서가 달라 앱에서 가나다순으로 정렬한다. OTT는 최대 수십 개다.
+            .sortedWith(compareBy<OttOption>({ it.label }, { it.ottProviderId }))
     }
 
     fun summaries(ids: Collection<UUID>): Map<String, ContentSummary> {
@@ -185,7 +186,6 @@ class ContentRepository(
             .from(availability)
             .join(provider).on(provider.ottProviderId.eq(availability.ottProviderId))
             .where(availability.contentId.`in`(contentIds))
-            .orderBy(provider.name.asc(), provider.ottProviderId.asc())
             .fetch()
             .groupBy({ it.get(availability.contentId)!!.toString() }) {
                 WatchProvider(
@@ -193,6 +193,8 @@ class ContentRepository(
                     it.get(provider.name)!!, it.get(availability.isAvailable)!!,
                 )
             }
+            // DB 정렬(collation)에 따라 한글 순서가 달라지지 않도록 앱에서 이름 가나다순, 같으면 ID순으로 정렬한다.
+            .mapValues { (_, providers) -> providers.sortedWith(compareBy<WatchProvider>({ it.name }, { it.ottProviderId })) }
     }
 
     /** 작품별 주소가 없으면 제공자 홈으로 보낸다(API 명세 INT-CONTENT-003). */
