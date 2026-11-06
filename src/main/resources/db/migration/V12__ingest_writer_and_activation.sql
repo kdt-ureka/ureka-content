@@ -120,7 +120,9 @@ BEGIN
     PERFORM 1 FROM catalog.contents c WHERE c.content_id = owner_content FOR UPDATE;
 
     -- 잠근 뒤 다시 읽는다. 귀속은 trigger로 불변이라 콘텐츠는 그대로다.
-    SELECT e.status, e.embedding IS NOT NULL AS has_vector, public.vector_norm(e.embedding) AS norm, d.generation_status
+    -- vector 확장의 설치 스키마(Flyway 기본 스키마 catalog)에 기대지 않도록 real[]로 바꿔 크기를 잰다.
+    SELECT e.status, e.embedding IS NOT NULL AS has_vector,
+           (SELECT sum(x * x) FROM unnest(e.embedding::real[]) AS x) AS norm, d.generation_status
     INTO candidate
     FROM rag.content_embeddings e JOIN rag.content_search_documents d ON d.document_id = e.document_id
     WHERE e.embedding_id = target
@@ -135,7 +137,7 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
     -- pgvector는 NaN·무한대를 받지 않는다. 영벡터는 거리 계산이 무의미해 거절한다.
-    IF candidate.norm = 0 THEN
+    IF candidate.norm IS NULL OR candidate.norm = 0 THEN
         RAISE EXCEPTION '영벡터 % 는 활성화할 수 없습니다', target USING ERRCODE = 'check_violation';
     END IF;
 

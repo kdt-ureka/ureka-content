@@ -21,10 +21,13 @@ import java.util.UUID
 class IngestWriterTest {
     private val url = "jdbc:postgresql://127.0.0.1:54329"
     private fun source(database: String) = DriverManagerDataSource("$url/$database", "postgres", "")
+
+    // Flyway가 catalog 스키마로 돌아 vector 확장도 catalog에 설치된다. 테스트 SQL의 ::vector가 보이게 한다.
+    private fun withVector(database: String) = DriverManagerDataSource("$url/$database?currentSchema=catalog,public", "postgres", "")
     private val admin = JdbcTemplate(source("ureka_content_test"))
     private val temporary = "ureka_content_ingest_writer_test"
     private val writerRole = "${temporary}_ingest_writer"
-    private val db = JdbcTemplate(source(temporary))
+    private val db = JdbcTemplate(withVector(temporary))
 
     private val content = UUID.randomUUID()
     private var writerSource: SingleConnectionDataSource? = null
@@ -50,7 +53,7 @@ class IngestWriterTest {
 
     /** 적재 역할로 바꾼 연결 하나를 계속 쓴다. */
     private fun writer(): JdbcTemplate {
-        val single = SingleConnectionDataSource("$url/$temporary", "postgres", "", true)
+        val single = SingleConnectionDataSource("$url/$temporary?currentSchema=catalog,public", "postgres", "", true)
         writerSource = single
         return JdbcTemplate(single).also { it.execute("set role \"$writerRole\"") }
     }
