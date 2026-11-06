@@ -1,5 +1,7 @@
 # ureka-content
 
+> 공통 기준 문서(요구사항·API 계약·ERD·아키텍처·개발 규칙)는 [kdt-ureka/ureka-docs](https://github.com/kdt-ureka/ureka-docs)에 있습니다. 이 저장소 문서와 다르면 ureka-docs가 기준입니다. Docker 등 공통 가이드는 [ureka-docs/guides](https://github.com/kdt-ureka/ureka-docs/tree/main/guides)를 봅니다.
+
 Ureka 콘텐츠 서비스. 작품, 카탈로그(장르·OTT·시기 선택지), 검색, 인물 작품, 최근 검색어, 인기 검색어를 담당합니다. 외부 경로는 `/api/content/v1`, 내부 경로는 `/internal/v1`입니다.
 
 Kotlin 1.9.25 / Spring Boot 3.5.16 / Java 21 / Gradle 8.14.5를 사용합니다. API는 `ureka_API명세서_v2`, DB는 ERD 1부(단일 DB `ureka`, 스키마는 Flyway가 만듭니다)를 따릅니다. 공통 코드(`com.ureka.common`: 오류 형식, 토큰 검증, 내부 토큰 필터, 요청 ID, 엄격한 JSON)는 세 Spring 서비스에 같은 내용으로 들어 있습니다.
