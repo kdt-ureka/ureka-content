@@ -55,17 +55,26 @@ class CatalogV1TablesTest {
     fun `작품 상세와 수집을 위한 catalog 표가 생긴다`() {
         val expected = listOf(
             "collections", "content_alternative_titles", "content_countries", "content_external_ids",
-            "content_videos", "countries", "genres", "movie_details", "preference_option_genres",
+            "countries", "genres", "movie_details", "preference_option_genres",
             "subject_cleanup_receipts", "tv_series_details",
         )
         val actual = tables("catalog")
         expected.forEach { assertEquals(true, it in actual, "catalog.$it 가 없습니다") }
+        // ERD v1.1: 대표 영상은 contents.video_* 컬럼으로 옮겨 별도 영상 표가 없다.
+        assertEquals(false, "content_videos" in actual, "catalog.content_videos 가 남아 있습니다")
     }
 
     @Test
     fun `추천 검색과 수집 스키마가 생긴다`() {
         assertEquals(listOf("content_embeddings", "content_search_documents", "rerank_policies"), tables("rag"))
         assertEquals(listOf("ingestion_ott_observations", "ingestion_runs"), tables("ingest"))
+    }
+
+    @Test
+    fun `검색 문서는 합성 임베딩 문자열을 저장하지 않는다`() {
+        val now = columns("rag", "content_search_documents")
+        assertEquals(false, "embedding_text" in now, now.toString())
+        assertEquals(false, "document_input" in now, now.toString())
     }
 
     @Test
@@ -126,7 +135,9 @@ class CatalogV1TablesTest {
             listOf(
                 "backdrop_path", "content_group", "content_id", "created_at", "fetched_at_utc", "initial_release_date", "is_adult",
                 "is_searchable", "manual_hidden", "media_type", "original_language", "original_title", "overview", "policy_excluded",
-                "popularity", "poster_path", "search_excluded_at", "status", "tagline", "title", "updated_at", "vote_average", "vote_count",
+                "popularity", "poster_path", "search_excluded_at", "status", "tagline", "title", "updated_at",
+                "video_key", "video_language", "video_name", "video_official", "video_published_at", "video_site", "video_type", "video_url",
+                "vote_average", "vote_count",
             ),
             now - listOf("content_type", "content_type_kind", "release_year"),
         )
