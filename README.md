@@ -18,7 +18,7 @@ curl -fsS http://localhost:8083/readyz
 ```
 
 - 컨테이너 안 포트는 8080, 호스트 포트는 8083입니다.
-- 단독으로 띄우면 DB·Redis가 없어 `/readyz`가 503입니다. 전체를 함께 띄우는 compose는 `kdt-ureka/ureka-local/compose.yml`에 있습니다.
+- 단독으로 띄우면 DB·Redis가 없어 `/readyz`가 503입니다. 전체를 함께 띄우는 compose는 `kdt-ureka/ureka-local/docker/compose.yml`에 있습니다.
 
 ## Java 21로 직접 실행
 
@@ -32,7 +32,7 @@ SERVER_PORT=8083 java -jar build/libs/app.jar
 
 ## 테스트
 
-테스트는 Docker 없이 `127.0.0.1:54329`의 PostgreSQL(사용자 `postgres`, 비밀번호 없음, DB `ureka_auth_test`·`ureka_content_test`·`ureka_chat_test`)과 `127.0.0.1:63799`의 Redis를 씁니다. Ubuntu에서는 `scripts/test-env.sh start`로 띄우고, macOS에서는 같은 포트로 직접 띄웁니다. CI는 service container로 같은 포트를 엽니다.
+테스트는 Docker 없이 `127.0.0.1:54329`의 PostgreSQL(사용자 `postgres`, 비밀번호 없음, DB `ureka_auth_test`·`ureka_content_test`·`ureka_chat_test`)과 `127.0.0.1:63799`의 Redis를 씁니다. `scripts/test-env.sh start`(그만둘 때 `stop`, 상태 `status`)가 macOS(Homebrew)와 Linux(apt) 모두에서 띄웁니다. PostgreSQL 18·pgvector·Redis가 없으면 스크립트가 설치 명령을 알려 주고 멈춥니다. CI는 service container로 같은 포트를 엽니다.
 
 ```sh
 ./gradlew test
