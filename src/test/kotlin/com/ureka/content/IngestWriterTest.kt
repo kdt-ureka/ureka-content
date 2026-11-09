@@ -216,6 +216,7 @@ class IngestWriterTest {
             "select count(*) from catalog.recent_searches",
             "select count(*) from catalog.search_daily_counts",
             "update catalog.ott_providers set is_active = false",
+            "select count(*) from catalog.mapping_versions",
         )
         for (sql in denied) assertTrue(runCatching { writer.execute(sql) }.isFailure, "허용됐습니다: $sql")
     }
