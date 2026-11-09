@@ -7,6 +7,7 @@ import com.querydsl.jpa.impl.JPAQueryFactory
 import com.ureka.content.jpa.QContentCreditEntity
 import com.ureka.content.jpa.QContentEntity
 import com.ureka.content.jpa.QContentGenreEntity
+import com.ureka.content.jpa.QPreferenceOptionGenreEntity
 import com.ureka.content.jpa.QContentOttAvailabilityEntity
 import com.ureka.content.jpa.QMovieDetailEntity
 import com.ureka.content.jpa.QOttProviderEntity
@@ -71,16 +72,24 @@ class ContentRepository(
         .join(typeOption).on(typeOption.kind.eq(content.contentTypeKind), typeOption.code.eq(content.contentType))
         .leftJoin(movie).on(movie.contentId.eq(content.contentId))
 
-    /** 장르는 한 작품에 여러 개라 따로 읽어 붙인다. 한 번에 모아 읽어 작품 수만큼 질의하지 않는다. */
+    /**
+     * 장르는 한 작품에 여러 개라 따로 읽어 붙인다. 한 번에 모아 읽어 작품 수만큼 질의하지 않는다.
+     * content_genres는 TMDB 정수 장르다(ERD v1.1). API의 genreIds는 화면 선택지 UUID라
+     * preference_option_genres로 건너가 옵션 ID를 돌려준다. 한 옵션이 TMDB 장르 여러 개와
+     * 묶이고 작품이 그 장르를 둘 다 가지면 같은 옵션 행이 두 번 나올 수 있어 distinct로 막는다.
+     */
     private fun genreIdsOf(ids: List<UUID>): Map<UUID, List<String>> {
         if (ids.isEmpty()) return emptyMap()
         val genre = QContentGenreEntity.contentGenreEntity
-        return query.select(genre.contentId, genre.genreId)
+        val optionGenre = QPreferenceOptionGenreEntity.preferenceOptionGenreEntity
+        return query.select(genre.contentId, optionGenre.optionId)
+            .distinct()
             .from(genre)
+            .join(optionGenre).on(optionGenre.genreId.eq(genre.genreId))
             .where(genre.contentId.`in`(ids))
-            .orderBy(genre.genreId.asc())
+            .orderBy(optionGenre.optionId.asc())
             .fetch()
-            .groupBy({ it.get(genre.contentId)!! }, { it.get(genre.genreId)!!.toString() })
+            .groupBy({ it.get(genre.contentId)!! }, { it.get(optionGenre.optionId)!!.toString() })
     }
 
     private fun toSummaries(rows: List<Tuple>): List<ContentSummary> {

@@ -79,7 +79,7 @@ class CatalogAndContentApiTest : IntegrationTest() {
         assertEquals("15", content.path("certification").asText())
         assertEquals(132, content.path("runtimeMinutes").asInt())
         assertEquals(movie.toString(), content.path("contentTypeId").asText())
-        assertEquals(2, content.path("genreIds").size())
+        assertEquals(setOf(drama.toString(), thriller.toString()), content.path("genreIds").toList().map { it.asText() }.toSet())
         assertEquals(2019, content.path("releaseYear").asInt())
         assertEquals(setOf("personId", "name"), keys(content.path("cast").get(0)))
         assertEquals("송강호", content.path("cast").get(0).path("name").asText())
@@ -87,6 +87,17 @@ class CatalogAndContentApiTest : IntegrationTest() {
         assertEquals("봉준호", content.path("directors").get(0).path("name").asText())
         assertEquals(setOf("ottProviderId", "code", "name", "available"), keys(content.path("watchProviders").get(0)))
         assertEquals(2, content.path("watchProviders").size())
+    }
+
+    /** 옵션 하나가 TMDB 장르 둘과 묶이고 작품이 그 둘을 모두 가지면 genreIds에 옵션이 두 번 나오면 안 된다. */
+    @Test
+    fun `genreIds는 옵션이 TMDB 장르 여러 개와 묶여도 중복되지 않는다`() {
+        jdbc.update("insert into catalog.preference_option_genres (option_id, genre_id) values (?, 99)", drama)
+        jdbc.update("insert into catalog.content_genres values (?, 99)", parasite)
+        val content = call("GET", "/api/content/v1/contents/$parasite").data.path("content")
+        val genreIds = content.path("genreIds").toList().map { it.asText() }
+        assertEquals(setOf(drama.toString(), thriller.toString()), genreIds.toSet())
+        assertEquals(2, genreIds.size, "같은 옵션이 중복으로 나왔습니다: $genreIds")
     }
 
     @Test
