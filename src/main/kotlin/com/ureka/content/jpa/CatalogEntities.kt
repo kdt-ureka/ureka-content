@@ -57,19 +57,36 @@ class PreferenceOptionEntity(
     @Column(name = "is_available") var isAvailable: Boolean,
 )
 
-class ContentGenreId(var contentId: UUID? = null, var genreId: UUID? = null) : Serializable {
+class ContentGenreId(var contentId: UUID? = null, var genreId: Int? = null) : Serializable {
     override fun equals(other: Any?) =
         other is ContentGenreId && contentId == other.contentId && genreId == other.genreId
 
     override fun hashCode() = (contentId?.hashCode() ?: 0) * 31 + (genreId?.hashCode() ?: 0)
 }
 
+/** genre_id는 TMDB 정수 장르 코드다(ERD v1.1). 화면 선택지 UUID와의 매핑은 PreferenceOptionGenreEntity를 거친다. */
 @Entity
 @IdClass(ContentGenreId::class)
 @Table(name = "content_genres", schema = "catalog")
 class ContentGenreEntity(
     @Id @Column(name = "content_id") var contentId: UUID,
-    @Id @Column(name = "genre_id") var genreId: UUID,
+    @Id @Column(name = "genre_id") var genreId: Int,
+)
+
+class PreferenceOptionGenreId(var optionId: UUID? = null, var genreId: Int? = null) : Serializable {
+    override fun equals(other: Any?) =
+        other is PreferenceOptionGenreId && optionId == other.optionId && genreId == other.genreId
+
+    override fun hashCode() = (optionId?.hashCode() ?: 0) * 31 + (genreId?.hashCode() ?: 0)
+}
+
+/** 화면 GENRE 선택지 ↔ TMDB 장르 N:M 다리. */
+@Entity
+@IdClass(PreferenceOptionGenreId::class)
+@Table(name = "preference_option_genres", schema = "catalog")
+class PreferenceOptionGenreEntity(
+    @Id @Column(name = "option_id") var optionId: UUID,
+    @Id @Column(name = "genre_id") var genreId: Int,
 )
 
 /** person_id는 TMDB 인물 번호다. 이름이 없는 행이 있어서 원어 이름으로 대신한다. */

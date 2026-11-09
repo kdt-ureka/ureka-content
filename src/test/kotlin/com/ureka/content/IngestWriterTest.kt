@@ -193,6 +193,19 @@ class IngestWriterTest {
         assertEquals(listOf(id), active())
     }
 
+    /**
+     * V13이 content_genres를 DROP/CREATE하면서 V12가 준 권한도 같이 사라졌다가 V13 끝에서 되살아난다.
+     * genre_id 18(Drama)은 V13이 catalog.genres에 심은 TMDB 기준 데이터다.
+     */
+    @Test
+    fun `적재 역할은 작품별 장르를 넣고 지울 수 있다`() {
+        val writer = writer()
+        writer.update("insert into catalog.content_genres (content_id, genre_id) values (?, 18)", content)
+        assertEquals(listOf(18), db.queryForList("select genre_id from catalog.content_genres where content_id = ?", Int::class.java, content))
+        writer.update("delete from catalog.content_genres where content_id = ? and genre_id = 18", content)
+        assertEquals(emptyList<Int>(), db.queryForList("select genre_id from catalog.content_genres where content_id = ?", Int::class.java, content))
+    }
+
     @Test
     fun `적재 역할은 검색 상태와 서비스 데이터를 직접 바꾸거나 작품을 지울 수 없다`() {
         val writer = writer()

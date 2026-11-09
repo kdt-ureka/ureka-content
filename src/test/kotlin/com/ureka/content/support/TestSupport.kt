@@ -163,7 +163,10 @@ abstract class IntegrationTest {
         content(parasite, "기생충", 132, 2019)
         content(memories, "살인의 추억", 131, 2003)
         content(noRuntime, "러닝타임 없는 작품", null, null)
-        jdbc.update("insert into catalog.content_genres values (?, ?), (?, ?), (?, ?)", parasite, drama, parasite, thriller, memories, thriller)
+        // content_genres는 TMDB 정수 장르다(ERD v1.1, V13). 18=Drama/53=Thriller는 V13이 catalog.genres에 심은 기준 데이터다.
+        // preference_option_genres로 화면 선택지(drama/thriller)와 다리를 놓아야 genreIds API가 그 옵션 ID를 돌려준다.
+        jdbc.update("insert into catalog.content_genres values (?, 18), (?, 53), (?, 53)", parasite, parasite, memories)
+        jdbc.update("insert into catalog.preference_option_genres (option_id, genre_id) values (?, 18), (?, 53)", drama, thriller)
         jdbc.update("insert into catalog.people (person_id, name) values (?, '송강호'), (?, '봉준호')", songKangHo, bongJoonHo)
         jdbc.update(
             "insert into catalog.content_credits (content_id, person_id, role, billing_order) values " +
