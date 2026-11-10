@@ -55,7 +55,21 @@ ureka-content는 **작품 상세·검색 API(Kotlin/Spring)**이자 **content_db
 
 1. **이미 병합된 마이그레이션 파일은 절대 고치지 않는다.** 바꿀 게 있으면 새 버전(V15 …)을 만든다. 고치면 이미 적용된 DB에서 Flyway 검증이 실패한다.
 2. **마이그레이션은 슈퍼유저가 아닌 계정으로도 돌아야 한다.** 운영 RDS에는 슈퍼유저가 없다. `NonSuperuserMigrationTest`가 이것을 확인하니 항상 통과시킨다.
-3. **검색 함수의 오류 형식은 계약이다.** 잘못된 입력은 `SQLSTATE 22023` + `DETAIL`(`INVALID_SEARCH_INPUT` 등)로만 거절한다. recommend가 이 값으로 400/503을 나눈다. 계약 문서: ureka-docs `db/erd-v1.1/02_검색함수_인터페이스_정의서.md`.
+3. **검색 함수의 오류 형식은 계약이다.** 잘못된 입력은 `SQLSTATE 22023` + `DETAIL '{"domain_code":"INVALID_SEARCH_INPUT"}'`처럼 JSON으로만 거절한다. recommend가 `domain_code`로 400/503을 나눈다. 계약 문서: ureka-docs `db/erd-v1.1/02_검색함수_인터페이스_정의서.md`.
+   - **입력 필드를 추가·변경하면 아래 경우를 모두 회귀 테스트한다.** 대표적인 틀린 값 하나만 넣으면 경계값이 빠져나간다(V14 리뷰에서 실제로 반복된 문제).
+
+     | 검사 | 예시 | 기대 결과 |
+     |---|---|---|
+     | 누락 | 필드 자체가 없음 | `INVALID_SEARCH_INPUT` |
+     | `null` | `"group_option_id": null`, `[null]` | `INVALID_SEARCH_INPUT` |
+     | 타입 다름 | 문자열 자리에 숫자·객체·배열, 배열 자리에 객체 | `INVALID_SEARCH_INPUT` |
+     | 형식 틀림 | UUID 아님, 없는 날짜(`2026-02-30`) | `INVALID_SEARCH_INPUT` |
+     | 범위 밖 | 너무 큰 숫자(정수 변환 전 자릿수 제한), 허용 목록 밖, 시작 > 끝, 크기 상한 초과 | `INVALID_SEARCH_INPUT` |
+     | 없는 값·비활성 | DB에 없음, `is_active=false`, `is_available=false`(준비 중) | `UNKNOWN_OR_INACTIVE_OPTION` 등 |
+     | 정상 입력의 0건 | 조건에 맞는 작품이 없음 | 오류 아님(OK, 빈 목록) |
+
+   - SQL에서 `null`은 `NOT IN`·정규식·`=` 비교를 모두 빠져나간다. 원소마다 `jsonb_typeof`로 타입을 **먼저** 확인한 뒤 값을 비교한다.
+   - 한 곳에서 문제를 찾으면 같은 패턴을 함수 전체에서 찾아 같이 고친다.
 4. **적재(ingest) 계약을 깨지 않는다.** ureka-ingest는 `<db>_ingest_writer` 역할로 표에 직접 쓴다. 표·컬럼을 바꾸면 V12 권한도 같이 확인하고, ingest 담당(AI팀)에게 알린다.
    - OTT 종료는 삭제가 아니라 `is_available=false`
    - 변경 후 `catalog.refresh_content_searchability(content_id)` 호출
