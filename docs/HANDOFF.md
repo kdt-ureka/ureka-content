@@ -49,7 +49,7 @@ ureka-content는 **작품 상세·검색 API(Kotlin/Spring)**이자 **content_db
 | **content#30 (V14 검색 함수)** | CI 통과, Codex 재검토 지적 모두 반영(`eac9dc9`) | **준우 리뷰**(점수 공식, `policy_version='rag-rerank-v1'`) → 병합 → main 게시 확인 |
 | ureka-docs#30 (장르 매핑 기록) | 리뷰 대기 | 준우 확인 3가지 답변 후 병합 |
 | 이슈 #28 (Docker 빌드의 Gradle 다운로드) | 열림, 담당 없음 | **CN이 계속 맡음**(S7, 11/26 전) |
-| ureka-local `seed.sql` | V13과 안 맞음(장르 ID가 아직 UUID) | V13 기준 INTEGER로 수정 (AI팀) |
+| ureka-local `seed.sql` | V13 기준 TMDB 장르 번호로 수정 중 (kdt-ureka/ureka-local#5) | 송준혁(ureka-local 담당)이 처리. 앞으로 content 표가 바뀌어 seed가 깨지면 ureka-local에 이슈로 알림 |
 
 ## 5. 반드시 지킬 규칙
 
