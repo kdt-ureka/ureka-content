@@ -55,6 +55,8 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 
 ## 협업 및 배포 원칙
 
+- 담당: 2026-11-11부터 AI팀(Joonkwakk). CI·Docker·DB 권한 마이그레이션·배포는 CN 리뷰. 자세한 내용은 [docs/HANDOFF.md](docs/HANDOFF.md).
+
 - 작업 브랜치 → PR → main을 사용하며 develop 브랜치는 두지 않습니다.
 - dev/prod는 GitOps 환경별 설정으로 구분합니다.
 - main 병합은 prod 배포를 뜻하지 않습니다.
