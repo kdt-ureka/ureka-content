@@ -36,6 +36,8 @@ dependencies {
     implementation("com.nimbusds:nimbus-jose-jwt:10.5")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.13")
     runtimeOnly("org.postgresql:postgresql")
+    // V14 테스트가 도메인 오류 코드(detail.domain_code)를 읽으려고 PSQLException을 직접 쓴다.
+    testImplementation("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
