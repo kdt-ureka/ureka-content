@@ -10,6 +10,20 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource
 
 /** 빈 DB에 마이그레이션만 돌려도 OTT와 선택지(장르·시기·상황·기분)가 들어 있어야 한다. 공용 테스트 DB는 TRUNCATE하므로 전용 DB를 쓴다. */
 class ReferenceDataMigrationTest {
+    private val expectedCountryCodes = setOf(
+        "AE", "AF", "AL", "AM", "AN", "AR", "AT", "AU", "AW", "AZ",
+        "BA", "BD", "BE", "BF", "BG", "BR", "BT", "BY", "CA", "CD",
+        "CH", "CL", "CN", "CO", "CR", "CU", "CY", "CZ", "DE", "DK",
+        "DO", "DZ", "EE", "EG", "ES", "FI", "FR", "GB", "GE", "GR",
+        "GT", "HK", "HR", "HU", "ID", "IE", "IL", "IN", "IQ", "IR",
+        "IS", "IT", "JO", "JP", "KE", "KG", "KH", "KM", "KR", "KW",
+        "KZ", "LB", "LK", "LT", "LU", "LV", "MA", "ME", "MK", "MN",
+        "MO", "MT", "MU", "MW", "MX", "MY", "NG", "NI", "NL", "NO",
+        "NP", "NZ", "PA", "PE", "PH", "PK", "PL", "PR", "PS", "PT",
+        "PY", "QA", "RO", "RS", "RU", "SA", "SE", "SG", "SI", "SK",
+        "SN", "SY", "TH", "TJ", "TN", "TR", "TW", "UA", "US", "UY",
+        "UZ", "VE", "VN", "XK", "YU", "ZA",
+    )
     private fun source(database: String) = DriverManagerDataSource("jdbc:postgresql://127.0.0.1:54329/$database", "postgres", "")
     private val admin = JdbcTemplate(source("ureka_content_test"))
     private val temporary = "ureka_content_reference_test"
@@ -64,5 +78,35 @@ class ReferenceDataMigrationTest {
     @Test
     fun `작품 데이터는 들어가지 않는다`() {
         assertEquals(0, db.queryForObject("select count(*) from catalog.contents", Int::class.java))
+    }
+
+    @Test
+    fun `국가 코드 116개가 빠짐없이 들어간다`() {
+        val actual = db.queryForList("select country_code from catalog.countries", String::class.java).toSet()
+
+        assertEquals(116, actual.size)
+        assertEquals(expectedCountryCodes, actual)
+        assertEquals(1, db.queryForObject("select count(*) from catalog.countries where country_code = 'KR'", Int::class.java))
+    }
+
+    @Test
+    fun `역사적 코드와 사용자 할당 코드도 보존한다`() {
+        val specialCodes = db.queryForList(
+            "select country_code from catalog.countries where country_code in ('AN', 'YU', 'XK') order by country_code",
+            String::class.java,
+        )
+
+        assertEquals(listOf("AN", "XK", "YU"), specialCodes)
+    }
+
+    @Test
+    fun `국가 기준 데이터 migration은 다시 실행해도 기존 행을 덮어쓰지 않는다`() {
+        db.update("update catalog.countries set name = '대한민국' where country_code = 'KR'")
+        val migration = checkNotNull(javaClass.getResource("/db/migration/V15__country_reference_data.sql")).readText()
+
+        db.execute(migration)
+
+        assertEquals(116, db.queryForObject("select count(*) from catalog.countries", Int::class.java))
+        assertEquals("대한민국", db.queryForObject("select name from catalog.countries where country_code = 'KR'", String::class.java))
     }
 }
