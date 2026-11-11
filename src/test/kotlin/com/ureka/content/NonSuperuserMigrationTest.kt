@@ -16,7 +16,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource
  * pgvector는 신뢰(trusted) 확장이 아니라서 설치 자체는 슈퍼유저 권한이 필요하다(control 파일에
  * trusted=true가 없음, 직접 확인). RDS는 rds_superuser에게 허용목록으로 열어주는 별도 경로를 쓴다.
  * 로컬에서는 그 경로를 흉내낼 수 없어 "사전 승인된 확장" 상태(슈퍼유저가 미리 설치)를 만들어 두고
- * V1~V14 전체를 비슈퍼유저 계정으로 돌린다. `CREATE EXTENSION IF NOT EXISTS`는 이미 설치돼 있으면
+ * V1~V15 전체를 비슈퍼유저 계정으로 돌린다. `CREATE EXTENSION IF NOT EXISTS`는 이미 설치돼 있으면
  * 권한 검사 없이 건너뛴다(직접 확인: 비신뢰 확장이라도 이미 있으면 비슈퍼유저가 실행해도 통과).
  */
 class NonSuperuserMigrationTest {
@@ -43,7 +43,7 @@ class NonSuperuserMigrationTest {
     }
 
     @Test
-    fun `슈퍼유저가 아닌 CREATEROLE 계정으로 V1부터 V14까지 마이그레이션이 끝까지 성공한다`() {
+    fun `슈퍼유저가 아닌 CREATEROLE 계정으로 V1부터 V15까지 마이그레이션이 끝까지 성공한다`() {
         cleanup()
         admin.execute("create database $temporary")
         admin.execute("create role \"$migrator\" login createrole password '$migratorPassword'")
