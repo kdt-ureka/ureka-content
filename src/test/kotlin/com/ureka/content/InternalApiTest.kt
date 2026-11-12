@@ -19,7 +19,7 @@ class InternalApiTest : IntegrationTest() {
         Triple("GET", "/internal/v1/contents?contentIds=$parasite", null),
         Triple("GET", "/internal/v1/contents/$parasite/watch-links/$netflix", null),
         Triple("DELETE", "/internal/v1/actors/${id(98)}", null),
-        Triple("PUT", "/internal/v1/subject-cleanups/${id(97)}", """{"subjectKind":"MEMBER","subjectId":"${id(96)}"}"""),
+        Triple("PUT", "/internal/v1/subject-cleanups/${id(97)}", """{"subjectKind":"MEMBER","subjectId":"${id(96)}","actorId":"${id(95)}"}"""),
     )
 
     private fun recentCount(actor: UUID = member) =
@@ -186,8 +186,12 @@ class InternalApiTest : IntegrationTest() {
         assertEquals(setOf("data", "meta"), body.fieldNames().asSequence().toSet())
     }
 
-    private fun cleanup(requestId: UUID, kind: String, subject: UUID) =
-        internal("PUT", "/internal/v1/subject-cleanups/$requestId", """{"subjectKind":"$kind","subjectId":"$subject"}""")
+    private fun cleanup(requestId: UUID, kind: String, subject: UUID, actorId: UUID = id(95)) =
+        internal(
+            "PUT",
+            "/internal/v1/subject-cleanups/$requestId",
+            """{"subjectKind":"$kind","subjectId":"$subject","actorId":"$actorId"}""",
+        )
 
     private fun receipt(subject: UUID) = jdbc.queryForList(
         "select subject_kind, status, cleanup_request_id from catalog.subject_cleanup_receipts where subject_id = ?",
