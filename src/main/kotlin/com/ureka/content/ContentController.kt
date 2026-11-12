@@ -19,7 +19,12 @@ data class RecentRequest(val query: String? = null)
 data class ContentResponse(val content: ContentDetail)
 data class ItemsResponse<T>(val items: List<T>)
 
-data class SubjectCleanupRequest(val subjectKind: String? = null, val subjectId: String? = null)
+data class SubjectCleanupRequest(
+    val subjectKind: String? = null,
+    val subjectId: String? = null,
+    /** INT-USER-001 계약 필드. content 정리는 user_id(subjectId) 기준이라 값은 사용하지 않는다. */
+    val actorId: String? = null,
+)
 
 @RestController
 class ContentController(private val service: ContentService) {
