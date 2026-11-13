@@ -20,6 +20,7 @@ val queryDslVersion = "5.1.0"
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("io.micrometer:micrometer-registry-prometheus")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     // ON CONFLICT와 advisory lock은 JPA로 표현할 수 없어 JdbcClient를 함께 쓴다.
