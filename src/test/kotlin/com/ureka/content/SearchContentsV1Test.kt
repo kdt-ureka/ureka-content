@@ -145,6 +145,16 @@ class SearchContentsV1Test {
     private fun group(mediaTypes: List<String>, anyGenreIds: List<Int>, mustGenreIds: List<Int> = emptyList()): Map<String, Any?> {
         val groupOptionId = contentTypeOption()
         val selectedOptionId = genreOption(groupOptionId, anyGenreIds)
+        db.update(
+            "insert into catalog.mapping_group_rules (mapping_version, group_option_id, media_types, must_genre_ids) " +
+                "values ('genre-map-v1', ?, ?::text[], ?::integer[])",
+            groupOptionId, mediaTypes.joinToString(",", "{", "}"), mustGenreIds.joinToString(",", "{", "}"),
+        )
+        db.update(
+            "insert into catalog.mapping_genre_rules (mapping_version, selected_option_id, group_option_id, any_genre_ids) " +
+                "values ('genre-map-v1', ?, ?, ?::integer[])",
+            selectedOptionId, groupOptionId, anyGenreIds.joinToString(",", "{", "}"),
+        )
         return mapOf(
             "group_option_id" to groupOptionId.toString(),
             "selected_option_ids" to listOf(selectedOptionId.toString()),
@@ -562,15 +572,102 @@ class SearchContentsV1Test {
         assertEquals("MAPPING_VERSION_MISMATCH", searchErrorDetail(oneHot(0), spec(mappingVersion = "inactive-map")))
     }
 
-    /** catalog.mapping_versions는 부분 고유 인덱스로 활성 행을 1개만 허용한다(설계 요약 5). */
     @Test
-    fun `catalog mapping_versions는 활성 행을 1개만 허용한다`() {
-        val result = runCatching {
-            db.update("insert into catalog.mapping_versions (mapping_version, is_active) values ('genre-map-v2', true)")
-        }
-        assertTrue(result.isFailure, "두 번째 활성 mapping_version이 저장됐습니다")
-        val psql = result.exceptionOrNull()?.cause as? PSQLException
-        assertEquals("23505", psql?.sqlState, "SQLSTATE가 23505가 아닙니다: ${result.exceptionOrNull()}")
+    fun `v1 snapshot rejects changed media and required genres`() {
+        content(movieA)
+        genres(movieA, 18)
+        embedding(document(movieA), oneHot(0))
+        val groupId = "00000000-0000-7000-8000-000000000101"
+        val selectedId = "00000000-0000-7000-8000-000000000111"
+        val base = mapOf<String, Any?>(
+            "group_option_id" to groupId,
+            "selected_option_ids" to listOf(selectedId),
+            "media_types" to listOf("movie", "tv"),
+            "must_genre_ids" to emptyList<Int>(),
+            "any_genre_ids" to listOf(18),
+        )
+        assertEquals(
+            listOf(movieA.toString()),
+            search(oneHot(0), spec(filterGroups = listOf(base))).path("items").map { it.path("content_id").asText() },
+        )
+        assertEquals(
+            "MAPPING_VERSION_MISMATCH",
+            searchErrorDetail(oneHot(0), spec(filterGroups = listOf(base + ("media_types" to listOf("movie"))))),
+        )
+        assertEquals(
+            "MAPPING_VERSION_MISMATCH",
+            searchErrorDetail(oneHot(0), spec(filterGroups = listOf(base + ("must_genre_ids" to listOf(53))))),
+        )
+        assertEquals(
+            "MAPPING_VERSION_MISMATCH",
+            searchErrorDetail(oneHot(0), spec(filterGroups = listOf(base + ("any_genre_ids" to listOf(53))))),
+        )
+    }
+
+    @Test
+    fun `two supported mapping versions search independently and current rolls back`() {
+        content(movieA, mediaType = "movie")
+        content(tvC, mediaType = "tv")
+        genres(movieA, 18)
+        genres(tvC, 18)
+        embedding(document(movieA), oneHot(0))
+        embedding(document(tvC), oneHot(0))
+
+        val groupId = "00000000-0000-7000-8000-000000000101"
+        val selectedId = "00000000-0000-7000-8000-000000000111"
+        db.update("insert into catalog.mapping_versions (mapping_version, is_active) values ('genre-map-v2', false)")
+        db.update(
+            "insert into catalog.mapping_group_rules (mapping_version, group_option_id, media_types) " +
+                "values ('genre-map-v2', ?::uuid, ARRAY['movie'])",
+            groupId,
+        )
+        db.update(
+            "insert into catalog.mapping_genre_rules (mapping_version, selected_option_id, group_option_id, any_genre_ids) " +
+                "values ('genre-map-v2', ?::uuid, ?::uuid, ARRAY[18])",
+            selectedId, groupId,
+        )
+        db.update("update catalog.mapping_versions set is_active = true where mapping_version = 'genre-map-v2'")
+
+        fun filter(media: List<String>) = mapOf<String, Any?>(
+            "group_option_id" to groupId,
+            "selected_option_ids" to listOf(selectedId),
+            "media_types" to media,
+            "must_genre_ids" to emptyList<Int>(),
+            "any_genre_ids" to listOf(18),
+        )
+        val v1 = search(oneHot(0), spec(filterGroups = listOf(filter(listOf("movie", "tv")))))
+        val v2 = search(oneHot(0), spec(mappingVersion = "genre-map-v2", filterGroups = listOf(filter(listOf("movie")))))
+        assertEquals(setOf(movieA.toString(), tvC.toString()), v1.path("items").map { it.path("content_id").asText() }.toSet())
+        assertEquals(listOf(movieA.toString()), v2.path("items").map { it.path("content_id").asText() })
+        assertEquals("genre-map-v2", v2.path("metadata").path("mapping_version").asText())
+
+        db.execute("select catalog.set_current_mapping_version('genre-map-v2')")
+        assertEquals("genre-map-v2", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
+        val oldVersionAfterSwitch = search(oneHot(0), spec(filterGroups = listOf(filter(listOf("movie", "tv")))))
+        assertEquals(setOf(movieA.toString(), tvC.toString()), oldVersionAfterSwitch.path("items").map { it.path("content_id").asText() }.toSet())
+        assertEquals("genre-map-v1", oldVersionAfterSwitch.path("metadata").path("mapping_version").asText())
+        db.execute("select catalog.set_current_mapping_version('genre-map-v1')")
+        assertEquals("genre-map-v1", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
+        db.update("update catalog.mapping_versions set is_active = false where mapping_version = 'genre-map-v2'")
+        assertEquals("MAPPING_VERSION_MISMATCH", searchErrorDetail(oneHot(0), spec(mappingVersion = "genre-map-v2")))
+    }
+
+    @Test
+    fun `current version and supported snapshot are required`() {
+        assertTrue(runCatching {
+            db.update("insert into catalog.mapping_versions (mapping_version, is_active) values ('missing-snapshot', true)")
+        }.isFailure)
+        assertTrue(runCatching {
+            db.update("update catalog.mapping_versions set is_current = false")
+        }.isFailure)
+        assertEquals("genre-map-v1", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
+        assertTrue(runCatching {
+            db.update("update catalog.mapping_versions set is_active = false where mapping_version = 'genre-map-v1'")
+        }.isFailure)
+        assertTrue(runCatching {
+            db.execute("select catalog.set_current_mapping_version('unknown-version')")
+        }.isFailure)
+        assertEquals("genre-map-v1", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
     }
 
     /** 준우 재현: not-a-uuid. */
