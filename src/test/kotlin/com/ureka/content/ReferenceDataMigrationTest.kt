@@ -81,6 +81,35 @@ class ReferenceDataMigrationTest {
     }
 
     @Test
+    fun `V16은 현재 활성 매핑을 버전별 스냅샷으로 보관한다`() {
+        val group = db.queryForMap(
+            "select array_to_string(media_types, ',') as media, cardinality(must_genre_ids) as must_count " +
+                "from catalog.mapping_group_rules where mapping_version = 'genre-map-v1'",
+        )
+        assertEquals("movie,tv", group["media"])
+        assertEquals(0, group["must_count"])
+        assertEquals(
+            listOf("111:18", "112:53", "115:80"),
+            db.queryForList(
+                "select right(selected_option_id::text, 3) || ':' || array_to_string(any_genre_ids, ',') " +
+                    "from catalog.mapping_genre_rules where mapping_version = 'genre-map-v1' " +
+                    "order by selected_option_id",
+                String::class.java,
+            ),
+        )
+        assertEquals(1, db.queryForObject("select count(*) from catalog.mapping_versions where is_active", Int::class.java))
+        assertEquals("genre-map-v1", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
+        assertEquals(
+            1,
+            db.queryForObject(
+                "select count(*) from pg_indexes where schemaname = 'catalog' " +
+                    "and indexname = 'catalog_mapping_versions_one_current_idx'",
+                Int::class.java,
+            ),
+        )
+    }
+
+    @Test
     fun `국가 코드 116개가 빠짐없이 들어간다`() {
         val actual = db.queryForList("select country_code from catalog.countries", String::class.java).toSet()
 
