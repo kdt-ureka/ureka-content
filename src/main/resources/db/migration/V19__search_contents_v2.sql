@@ -39,8 +39,11 @@
 --     없으면 source 이름순으로 첫 행을 쓴다. 외부 ID가 하나도 없는 작품은 content_key를 만들 수 없어
 --     후보에서 뺀다.
 --   - genres는 catalog.genres.name을 그대로 돌려준다.
---   - cast는 역할이 cast인 사람을 billing_order 순으로, crew는 영화는 director, TV는 creator 가운데
---     person_id가 가장 작은 한 명을 돌려준다.
+--   - cast는 역할이 cast인 사람을 billing_order 순으로 돌려준다.
+--   - crew는 영화만 채운다: director 가운데 person_id가 가장 작은 한 명이다. TV의 crew는 항상 null이다.
+--     TV 제작자(creator)는 인물 ID가 연결되지 않아 적재되지 않고, 제작자 이름 검색과 함께 후속 작업으로
+--     미뤘다(정의서 7절). 그래서 creator 행이 있어도 돌려주지 않는다. 검색은 안 되는데 반환에만
+--     제작자가 나오는 상태를 만들지 않기 위해서다(MJ 결정, 2026-11-22).
 --   - filters의 장르 ID와 preference.genre_ids는 형식만 검증하고 catalog.genres에 있는지는 보지 않는다
 --     (정의서에 오류 코드가 없다). 없는 장르 ID는 어떤 작품과도 일치하지 않는다.
 --   - kids_safe = false는 조건을 적용하지 않은 것으로 본다(applied_filters에 넣지 않는다).
@@ -934,12 +937,12 @@ BEGIN
                        JOIN catalog.people pe ON pe.person_id = cr.person_id
                        WHERE cr.content_id = f.content_id AND cr.role = 'cast'
                        ORDER BY cr.billing_order, cr.person_id)),
-                   'crew', (
+                   -- crew: 영화는 감독 한 명, TV는 항상 null(제작자는 후속 작업. 파일 머리의 설명 참고).
+                   'crew', CASE WHEN f.media_type = 'movie' THEN (
                        SELECT coalesce(pe.name, pe.original_name) FROM catalog.content_credits cr
                        JOIN catalog.people pe ON pe.person_id = cr.person_id
-                       WHERE cr.content_id = f.content_id
-                         AND cr.role = CASE f.media_type WHEN 'movie' THEN 'director' ELSE 'creator' END
-                       ORDER BY cr.person_id LIMIT 1),
+                       WHERE cr.content_id = f.content_id AND cr.role = 'director'
+                       ORDER BY cr.person_id LIMIT 1) END,
                    'collection_id', f.collection_id,
                    'original_language', f.original_language,
                    'vote_count', f.vote_count,

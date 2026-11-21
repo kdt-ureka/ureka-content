@@ -514,7 +514,12 @@ class SearchContentsV2Test {
         val zero = search(spec(filters = mapOf("people" to listOf("김은희"))))
         assertEquals("OK", zero.path("status").asText())
         assertTrue(zero.path("relevance").isEmpty)
-        assertEquals(listOf(byCreator), ids(search(spec(filters = mapOf("media" to "tv")))))
+        // 반환의 crew도 같다: TV는 제작자 행이 있어도 항상 null이다(제작자는 후속 작업). 영화는 감독이다.
+        val tvResult = search(spec(filters = mapOf("media" to "tv")))
+        assertEquals(listOf(byCreator), ids(tvResult))
+        assertTrue(tvResult.path("relevance")[0].has("crew") && tvResult.path("relevance")[0].path("crew").isNull)
+        val directed = search(spec(filters = mapOf("people" to listOf("봉준호")))).path("relevance")[0]
+        assertEquals("봉 준호", directed.path("crew").asText())
 
         val evidence = search(spec(filters = mapOf("people" to listOf("없는 사람", "Tom Hanks")))).path("relevance")[0].path("filter_evidence")
         assertEquals(listOf("Tom Hanks"), evidence.path("people").map { it.asText() })
