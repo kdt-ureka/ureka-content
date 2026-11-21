@@ -637,6 +637,27 @@ class SearchContentsV2Test {
         assertEquals(setOf("seasons_min", "seasons_max", "episodes_min", "episodes_max"), keys(tvResult.path("relevance")[0].path("filter_evidence")))
     }
 
+    @Test
+    fun `content_key는 TMDB 출처의 번호로만 만들고 다른 출처의 번호가 겹쳐도 키가 중복되지 않는다`() {
+        fun externalId(contentId: UUID, source: String, number: Long) =
+            db.update("insert into catalog.content_external_ids values (?, ?, 'movie', ?)", contentId, source, number)
+
+        // 두 작품이 서로 다른 출처에서 같은 번호 42를 가진다. 다른 출처의 번호로 키를 만들면 둘 다 movie:42가 된다.
+        val tmdbOnly = movie(external = false, similarity = 0.9).also { externalId(it, "tmdb", 42) }
+        val otherOnly = movie(external = false, similarity = 0.8).also { externalId(it, "other_source", 42) }
+        // TMDB와 다른 출처의 번호를 함께 가진 작품은 TMDB 번호를 쓴다. 이름순으로 앞선 출처가 있어도 같다.
+        val both = movie(external = false, similarity = 0.7).also { externalId(it, "aaa_source", 7); externalId(it, "tmdb", 43) }
+        // 출처 값의 대소문자는 가리지 않는다.
+        val upperCase = movie(external = false, similarity = 0.6).also { externalId(it, "TMDB", 44) }
+
+        val result = search(spec(relevanceLimit = 100, famousLimit = 5))
+        val keys = (result.path("relevance") + result.path("famous")).associate { UUID.fromString(it.path("content_id").asText()) to it.path("content_key").asText() }
+        assertEquals(mapOf(tmdbOnly to "movie:42", both to "movie:43", upperCase to "movie:44"), keys)
+        assertFalse(keys.containsKey(otherOnly), "TMDB 번호가 없는 작품은 후보가 아니다")
+        assertEquals(keys.size, keys.values.toSet().size, "content_key가 중복됐다")
+        assertEquals(3, result.path("metadata").path("semantic_pool_size").asInt())
+    }
+
     // 점수와 후보 구성 (4절) --------------------------------------------------------------------
 
     @Test
@@ -1013,6 +1034,11 @@ class SearchContentsV2Test {
         boundary("relevance_limit 100", listOf("relevance_limit"), 100, 101)
         boundary("famous_limit 100", listOf("famous_limit"), 100, 101)
 
+        // 장르 ID의 값: 9자리(999999999)까지 받고 10자리(1000000000)부터 거절한다. 정수 변환이 넘치지 않게 둔 제한이다.
+        for (path in listOf(listOf("filters", "genres_any"), listOf("filters", "genres_all"), listOf("filters", "genres_none"), listOf("preference", "genre_ids"))) {
+            boundary("${path.joinToString(".")} 장르 ID 999999999", path, listOf(999999999), listOf(1000000000))
+        }
+
         // 버전 문자열 100자: 100자는 형식 검사를 통과해 값 대조 오류가 되고, 101자는 형식 오류다.
         assertEquals("MAPPING_VERSION_MISMATCH", errorCode(mutated(spec(), listOf("mapping_version"), "\"${"m".repeat(100)}\"")))
         assertInvalid(mutated(spec(), listOf("mapping_version"), "\"${"m".repeat(101)}\""), "mapping_version 101자")
@@ -1039,6 +1065,10 @@ class SearchContentsV2Test {
         assertEquals("INVALID_SEARCH_INPUT", code(listOf(group(any = 51))))
         assertEquals("INVALID_SEARCH_INPUT", code(listOf(group(selected = 101))))
         assertEquals("INVALID_SEARCH_INPUT", code(listOf(group(any = 0))))
+        // 장르 ID의 값도 같다: 999999999는 형식 검사를 통과해 값 대조 오류가 되고, 1000000000은 형식 오류다.
+        assertEquals("UNKNOWN_OR_INACTIVE_OPTION", code(listOf(group() + ("any_genre_ids" to listOf(999999999)))))
+        assertEquals("INVALID_SEARCH_INPUT", code(listOf(group() + ("any_genre_ids" to listOf(1000000000)))))
+        assertEquals("INVALID_SEARCH_INPUT", code(listOf(group() + ("must_genre_ids" to listOf(1000000000)))))
         assertEquals("INVALID_SEARCH_INPUT", code(listOf(group(selected = 0))))
     }
 
