@@ -35,11 +35,14 @@
 --   - 의미 유사도는 1 - cosine distance다. 최솟값·최댓값 정규화를 하므로 순서와 정규화 값은 v1의
 --     shift_scale_v1(1 - distance / 2)을 써도 같다.
 --   - 인지도 분모의 "검색 가능한 작품"은 catalog.contents.is_searchable인 작품이다.
---   - content_key는 catalog.content_external_ids에서 출처(source)가 TMDB인 행으로만 만든다. 다른 출처의
---     번호는 쓰지 않는다. 출처가 다르면 같은 번호가 있을 수 있어, 다른 출처의 번호를 대신 쓰면 서로 다른
---     작품이 같은 content_key를 받기 때문이다(PR #49 리뷰에서 재현). TMDB 번호가 없는 작품은
---     content_key를 만들 수 없어 후보에서 뺀다. 출처 값은 대소문자를 가리지 않고 'tmdb'와 비교한다
---     (적재되는 값의 표기를 운영 DB에서 확인하지 못했다).
+--   - content_key는 catalog.content_external_ids에서 source가 정확히 'tmdb'(소문자)인 행으로만 만든다.
+--     다른 출처의 번호는 쓰지 않는다. 출처가 다르면 같은 번호가 있을 수 있어, 다른 출처의 번호를 대신
+--     쓰면 서로 다른 작품이 같은 content_key를 받기 때문이다(PR #49 리뷰에서 재현). 'tmdb' 행이 없는
+--     작품은 content_key를 만들 수 없어 후보에서 뺀다.
+--     대소문자를 구분해 비교하는 이유: 표의 유일 조건 UNIQUE (source, media_type, external_id)가
+--     대소문자를 구분한다. 검색에서만 대소문자를 무시하면 'TMDB' 77번과 'tmdb' 77번이 둘 다 저장되고
+--     둘 다 movie:77이 된다(PR #49 리뷰에서 재현). 저장과 같은 규칙으로 비교해야 이 유일 조건이
+--     content_key의 유일성을 그대로 보장한다. 'TMDB'처럼 표기가 다른 행은 TMDB 출처로 보지 않는다.
 --   - genres는 catalog.genres.name을 그대로 돌려준다.
 --   - cast는 역할이 cast인 사람을 billing_order 순으로, crew는 영화는 director, TV는 creator 가운데
 --     person_id가 가장 작은 한 명을 돌려준다. 해당 역할의 행이 없으면 null이다(recommend 확인,
@@ -794,7 +797,7 @@ BEGIN
         WHERE NOT b.is_adult
           -- content_key를 만들 수 있는 작품만: TMDB 번호가 있어야 한다(파일 머리의 설명 참고).
           AND EXISTS (SELECT 1 FROM catalog.content_external_ids x
-                      WHERE x.content_id = b.content_id AND lower(x.source) = 'tmdb')
+                      WHERE x.content_id = b.content_id AND x.source = 'tmdb')
           AND (NOT v_has_excluded OR NOT (b.content_id = ANY (v_excluded_ids)))
           AND (v_media IS NULL
                OR (v_media IN ('movie', 'tv') AND b.media_type = v_media)
@@ -911,8 +914,7 @@ BEGIN
                    'content_key', (
                        SELECT x.media_type || ':' || x.external_id::TEXT
                        FROM catalog.content_external_ids x
-                       WHERE x.content_id = f.content_id AND lower(x.source) = 'tmdb'
-                       ORDER BY x.source ASC LIMIT 1),
+                       WHERE x.content_id = f.content_id AND x.source = 'tmdb'),
                    'slot', ch.slot,
                    'media_type', f.media_type,
                    'tv_kind', f.tv_kind,

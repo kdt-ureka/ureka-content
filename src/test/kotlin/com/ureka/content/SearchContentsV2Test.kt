@@ -647,15 +647,22 @@ class SearchContentsV2Test {
         val otherOnly = movie(external = false, similarity = 0.8).also { externalId(it, "other_source", 42) }
         // TMDB와 다른 출처의 번호를 함께 가진 작품은 TMDB 번호를 쓴다. 이름순으로 앞선 출처가 있어도 같다.
         val both = movie(external = false, similarity = 0.7).also { externalId(it, "aaa_source", 7); externalId(it, "tmdb", 43) }
-        // 출처 값의 대소문자는 가리지 않는다.
-        val upperCase = movie(external = false, similarity = 0.6).also { externalId(it, "TMDB", 44) }
+        // 표의 유일 조건은 대소문자를 구분해서, 'TMDB' 42번은 'tmdb' 42번과 함께 저장된다(같은 매체, 같은 번호).
+        // 검색도 같은 규칙으로 비교해야 키가 겹치지 않는다: 소문자 'tmdb'만 TMDB 출처로 본다.
+        val upperCase = movie(external = false, similarity = 0.6).also { externalId(it, "TMDB", 42) }
 
         val result = search(spec(relevanceLimit = 100, famousLimit = 5))
         val keys = (result.path("relevance") + result.path("famous")).associate { UUID.fromString(it.path("content_id").asText()) to it.path("content_key").asText() }
-        assertEquals(mapOf(tmdbOnly to "movie:42", both to "movie:43", upperCase to "movie:44"), keys)
-        assertFalse(keys.containsKey(otherOnly), "TMDB 번호가 없는 작품은 후보가 아니다")
+        assertEquals(mapOf(tmdbOnly to "movie:42", both to "movie:43"), keys)
+        assertFalse(keys.containsKey(otherOnly), "tmdb 번호가 없는 작품은 후보가 아니다")
+        assertFalse(keys.containsKey(upperCase), "대소문자만 다른 출처는 tmdb로 보지 않는다")
         assertEquals(keys.size, keys.values.toSet().size, "content_key가 중복됐다")
-        assertEquals(3, result.path("metadata").path("semantic_pool_size").asInt())
+        assertEquals(2, result.path("metadata").path("semantic_pool_size").asInt())
+
+        // 한 작품이 두 표기의 행을 모두 가져도 소문자 행의 번호만 쓴다.
+        externalId(upperCase, "tmdb", 45)
+        val after = search(spec(relevanceLimit = 100)).path("relevance").associate { UUID.fromString(it.path("content_id").asText()) to it.path("content_key").asText() }
+        assertEquals(mapOf(tmdbOnly to "movie:42", both to "movie:43", upperCase to "movie:45"), after)
     }
 
     // 점수와 후보 구성 (4절) --------------------------------------------------------------------
