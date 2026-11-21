@@ -561,6 +561,23 @@ class SearchContentsV1Test {
         assertEquals("POLICY_VERSION_UNAVAILABLE", searchErrorDetail(oneHot(0), spec(policyVersion = "inactive-policy")))
     }
 
+    /**
+     * V20: V19가 정책 표에 v2의 정책(rag-rerank-v2)을 넣었다. v1 함수가 그 정책을 받으면 vote_count_cap이
+     * 비어 있어 final_score가 null인 OK 응답이 나갔다(PR #49 리뷰에서 재현). v1의 식을 쓰는 정책만 받는다.
+     */
+    @Test
+    fun `v2의 정책 이름은 v1 함수에서 거절하고 v1의 정책은 숫자 점수를 돌려준다`() {
+        content(movieA, voteAverage = 8.0, voteCount = 5000)
+        embedding(document(movieA), oneHot(0))
+
+        assertEquals(1, db.queryForObject("select count(*) from rag.rerank_policies where policy_version = 'rag-rerank-v2' and is_active", Int::class.java))
+        assertEquals("POLICY_VERSION_UNAVAILABLE", searchErrorDetail(oneHot(0), spec(policyVersion = "rag-rerank-v2")))
+
+        val item = search(oneHot(0), spec()).path("items")[0]
+        assertTrue(item.path("final_score").isNumber, "v1 정책의 final_score는 숫자여야 합니다")
+        assertEquals(0.85 * 1.0 + 0.15 * (8.0 / 10) * (5000.0 / 10000), item.path("final_score").asDouble(), 1e-9)
+    }
+
     /** 준우 재현: unknown-version. 02 정의서 3장 41행 "실제 적용된 seed/정의 버전과 일치". */
     @Test
     fun `mapping_version이 없거나 비활성이면 거절한다`() {

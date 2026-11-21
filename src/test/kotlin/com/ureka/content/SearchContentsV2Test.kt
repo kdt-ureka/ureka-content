@@ -514,7 +514,21 @@ class SearchContentsV2Test {
         val zero = search(spec(filters = mapOf("people" to listOf("김은희"))))
         assertEquals("OK", zero.path("status").asText())
         assertTrue(zero.path("relevance").isEmpty)
-        assertEquals(listOf(byCreator), ids(search(spec(filters = mapOf("media" to "tv")))))
+        val tvResult = search(spec(filters = mapOf("media" to "tv")))
+        assertEquals(listOf(byCreator), ids(tvResult))
+
+        // 반환의 crew는 검색 조건과 별개다: 영화는 감독, TV는 제작자 가운데 person_id가 가장 작은 한 명이다.
+        assertEquals("김은희", tvResult.path("relevance")[0].path("crew").asText())
+        person(byCreator, "creator", "나중에 추가된 제작자")
+        person(byCreator, "director", "TV의 감독은 crew가 아니다")
+        assertEquals("김은희", search(spec(filters = mapOf("media" to "tv"))).path("relevance")[0].path("crew").asText())
+        assertEquals("봉 준호", search(spec(filters = mapOf("people" to listOf("봉준호")))).path("relevance")[0].path("crew").asText())
+        // 해당 역할의 행이 없으면 null이다. 영화에 제작자 행만 있어도 crew는 null이다.
+        val noCrewTv = tv()
+        val creatorOnlyMovie = movie().also { person(it, "creator", "영화의 제작자") }
+        val crews = search(spec(relevanceLimit = 100)).path("relevance").associate { it.path("content_id").asText() to it.path("crew") }
+        assertTrue(crews.getValue(noCrewTv.toString()).isNull)
+        assertTrue(crews.getValue(creatorOnlyMovie.toString()).isNull)
 
         val evidence = search(spec(filters = mapOf("people" to listOf("없는 사람", "Tom Hanks")))).path("relevance")[0].path("filter_evidence")
         assertEquals(listOf("Tom Hanks"), evidence.path("people").map { it.asText() })

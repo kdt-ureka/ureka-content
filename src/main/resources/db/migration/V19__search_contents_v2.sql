@@ -40,7 +40,9 @@
 --     후보에서 뺀다.
 --   - genres는 catalog.genres.name을 그대로 돌려준다.
 --   - cast는 역할이 cast인 사람을 billing_order 순으로, crew는 영화는 director, TV는 creator 가운데
---     person_id가 가장 작은 한 명을 돌려준다.
+--     person_id가 가장 작은 한 명을 돌려준다. 해당 역할의 행이 없으면 null이다(recommend 확인,
+--     PR #49 리뷰). TV 제작자는 지금 적재되지 않아 TV의 crew는 실제로는 null이다. 제작자 이름은
+--     인물 조건의 대조 대상이 아니다(정의서 7절의 후속 작업).
 --   - filters의 장르 ID와 preference.genre_ids는 형식만 검증하고 catalog.genres에 있는지는 보지 않는다
 --     (정의서에 오류 코드가 없다). 없는 장르 ID는 어떤 작품과도 일치하지 않는다.
 --   - kids_safe = false는 조건을 적용하지 않은 것으로 본다(applied_filters에 넣지 않는다).
@@ -53,10 +55,8 @@
 -- 기존 제약은 v1의 식에 맞춰져 있다(cosine_transform = 'shift_scale_v1', vote_count_cap 필수).
 -- v1 행은 값과 뜻이 그대로이고, 새 제약은 v1 행이 지금 형태를 유지하도록 강제한다.
 --
--- 알려진 제약(MJ 결정, 2026-11-20): v1 함수는 정책의 식을 확인하지 않는다. 그래서 v1 함수에
--- policy_version = 'rag-rerank-v2'를 넣으면 거절되지 않고 final_score가 null로 나온다. recommend가
--- v2로 전환하는 기간에, 호출하는 쪽이 정책 이름을 잘못 적었을 때만 생긴다. v1은 전환 뒤 폐기할
--- 함수라 고치지 않는다. 반대 방향(v2 함수에 v1 정책 이름)은 v2 함수가 거절한다.
+-- v1 함수는 정책의 식을 확인하지 않으므로, 이 표에 v2의 정책을 넣으면 v1 함수가 그 정책을 받아
+-- final_score가 null인 응답을 낼 수 있다. V20이 v1 함수에 식 확인을 더해 이 경우를 거절한다.
 
 ALTER TABLE rag.rerank_policies
     ADD COLUMN preference_weight NUMERIC(5,4),
