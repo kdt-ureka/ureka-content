@@ -609,6 +609,43 @@ class SearchContentsV2Test {
     }
 
     @Test
+    fun `filter_groups의 필수 장르는 모두 가진 작품만 통과하고 매핑 스냅샷과 순서까지 같아야 한다`() {
+        // 현재 seed에는 필수 장르가 있는 분류가 없다(genre-map-v1의 영화·드라마는 '{}'). 필수 장르가 비어 있지 않은
+        // 매핑에서 정상 검색과 순서 대조를 확인한다. 순서 대조는 to_jsonb 비교라 recommend 매핑 파일이 순서를 지켜야 한다.
+        val groupId = UUID.randomUUID()
+        val selectedId = UUID.randomUUID()
+        db.update("insert into catalog.preference_options (option_id, kind, code, label) values (?, 'CONTENT_TYPE', ?, 'group')", groupId, "ct-$groupId")
+        db.update("insert into catalog.preference_options (option_id, kind, code, label, parent_option_id) values (?, 'GENRE', ?, 'genre', ?)", selectedId, "g-$selectedId", groupId)
+        db.update("insert into catalog.mapping_group_rules (mapping_version, group_option_id, media_types, must_genre_ids) values ('genre-map-v1', ?, '{movie}', '{16,10751}')", groupId)
+        db.update("insert into catalog.mapping_genre_rules (mapping_version, selected_option_id, group_option_id, any_genre_ids) values ('genre-map-v1', ?, ?, '{18}')", selectedId, groupId)
+        fun group(mustGenreIds: List<Int> = listOf(16, 10751)) = mapOf(
+            "group_option_id" to groupId.toString(), "selected_option_ids" to listOf(selectedId.toString()),
+            "media_types" to listOf("movie"), "must_genre_ids" to mustGenreIds, "any_genre_ids" to listOf(18),
+        )
+        val matching = movie(genres = listOf(16, 10751, 18))
+        movie(genres = listOf(16, 18)) // 필수 장르 중 Family가 없다
+        movie(genres = listOf(10751, 18)) // 필수 장르 중 Animation이 없다
+        movie(genres = listOf(16, 10751)) // 필수 장르는 있지만 선택 장르(드라마)가 없다
+        tv(genres = listOf(16, 10751, 18)) // 매체가 다르다
+
+        try {
+            val result = search(spec(filterGroups = listOf(group())))
+            assertEquals(listOf(matching), ids(result))
+            assertEquals(listOf(groupId.toString()), result.path("relevance")[0].path("filter_evidence").path("filter_groups").map { it.asText() })
+            assertEquals(listOf("filter_groups"), result.path("metadata").path("capabilities").path("applied_filters").map { it.asText() })
+
+            // 같은 값이라도 순서가 다르거나, 일부만 보내거나, 비워 보내면 스냅샷과 다르다
+            assertEquals("MAPPING_VERSION_MISMATCH", errorCode(spec(filterGroups = listOf(group(listOf(10751, 16))))))
+            assertEquals("MAPPING_VERSION_MISMATCH", errorCode(spec(filterGroups = listOf(group(listOf(16))))))
+            assertEquals("MAPPING_VERSION_MISMATCH", errorCode(spec(filterGroups = listOf(group(emptyList())))))
+        } finally {
+            db.update("delete from catalog.mapping_genre_rules where group_option_id = ?", groupId)
+            db.update("delete from catalog.mapping_group_rules where group_option_id = ?", groupId)
+            db.update("delete from catalog.preference_options where option_id in (?, ?)", selectedId, groupId)
+        }
+    }
+
+    @Test
     fun `filter_evidence의 키는 applied_filters와 같고 적용한 조건이 빠짐없이 들어 있다`() {
         val netflix = ott("Netflix")
         val film = movie(genres = listOf(18), language = "ko").also { available(it, netflix); country(it, "KR"); person(it, "cast", "배우") }
