@@ -32,6 +32,29 @@ data class ContentSummary(
 )
 
 data class Person(val personId: String, val name: String)
+
+/** 출연진 한 명. 배역과 사진은 수집된 작품에만 있다. */
+data class CastMember(
+    val personId: String,
+    val name: String,
+    val characterName: String?,
+    val profileUrl: String?,
+    val isMajorCast: Boolean,
+)
+
+/** 작품의 대표 영상(예고편 → 티저 → 클립 순으로 고른 1개). site가 YouTube면 key로 바로 재생한다. */
+data class ContentVideo(val site: String, val key: String, val name: String, val type: String, val url: String)
+
+/** 상세에만 쓰는 부가 정보다. 요약(ContentSummary)에는 넣지 않는다. */
+data class ContentExtras(
+    val backdropUrl: String?,
+    val tagline: String?,
+    val voteAverage: Double?,
+    val voteCount: Int?,
+    val numberOfSeasons: Int?,
+    val numberOfEpisodes: Int?,
+    val video: ContentVideo?,
+)
 data class WatchProvider(val ottProviderId: String, val code: String, val name: String, val available: Boolean)
 
 data class ContentDetail(
@@ -44,10 +67,23 @@ data class ContentDetail(
     val runtimeMinutes: Int?,
     val description: String?,
     val posterUrl: String?,
+    val backdropUrl: String?,
     val certification: String?,
     val directors: List<Person>,
-    val cast: List<Person>,
+    val cast: List<CastMember>,
     val watchProviders: List<WatchProvider>,
+    val tagline: String?,
+    /** TMDB 장르 이름 전체다. genreIds는 화면 선택지에 있는 장르만 담는다. */
+    val genreNames: List<String>,
+    /** 제작 국가 코드(ISO 3166-1). 나라 이름은 화면이 만든다. */
+    val countryCodes: List<String>,
+    /** 수집한 외부 평점(10점 만점). 투표가 없으면 둘 다 null이다. */
+    val voteAverage: Double?,
+    val voteCount: Int?,
+    val numberOfSeasons: Int?,
+    val numberOfEpisodes: Int?,
+    val creators: List<Person>,
+    val video: ContentVideo?,
 )
 
 /** type으로 구분하는 합집합이다. 분기마다 클래스를 나눠 다른 분기의 키가 응답에 나가지 않게 한다. */
@@ -63,4 +99,7 @@ data class ContentHit(override val id: String, val title: String) : SearchHit {
 data class PersonHit(override val type: String, override val id: String, val name: String) : SearchHit
 data class RecentSearch(val recentSearchId: String, val query: String, val searchedAt: Instant)
 data class PopularSearch(val rank: Int, val query: String)
+data class TopContent(val rank: Int, val content: ContentSummary)
+data class TopContents(val items: List<TopContent>)
+data class SimilarContents(val items: List<ContentSummary>)
 data class PopularSearches(val items: List<PopularSearch>, val updatedAt: Instant)
