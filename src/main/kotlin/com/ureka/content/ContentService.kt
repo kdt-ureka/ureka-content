@@ -36,13 +36,30 @@ class ContentService(private val contents: ContentRepository, private val counts
     fun detail(rawId: String): ContentDetail {
         val id = Requests.pathId(rawId)
         val summary = contents.summaries(listOf(id))[id.toString()] ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
+        val extras = contents.extras(id) ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
         return ContentDetail(
             summary.contentId, summary.title, summary.originalTitle, summary.releaseYear, summary.contentTypeId, summary.genreIds,
-            summary.runtimeMinutes, summary.description, summary.posterUrl, contents.backdropUrl(id), summary.certification,
+            summary.runtimeMinutes, summary.description, summary.posterUrl, extras.backdropUrl, summary.certification,
             directors = contents.people(id, "director"),
-            cast = contents.people(id, "cast"),
+            cast = contents.cast(id),
             watchProviders = contents.watchProviders(listOf(id))[id.toString()].orEmpty(),
+            tagline = extras.tagline,
+            genreNames = contents.genreNames(id),
+            countryCodes = contents.countryCodes(id),
+            voteAverage = extras.voteAverage,
+            voteCount = extras.voteCount,
+            numberOfSeasons = extras.numberOfSeasons,
+            numberOfEpisodes = extras.numberOfEpisodes,
+            creators = contents.people(id, "creator"),
+            video = extras.video,
         )
+    }
+
+    /** 없는 작품이면 404다. 비슷한 작품이 없으면 빈 목록이다. */
+    fun similar(rawId: String): SimilarContents {
+        val id = Requests.pathId(rawId)
+        if (contents.summaries(listOf(id)).isEmpty()) throw ApiException(ErrorCode.COMMON_NOT_FOUND)
+        return SimilarContents(contents.similarContents(id, SIMILAR_LIMIT))
     }
 
     fun topContents(): TopContents =
@@ -146,5 +163,6 @@ class ContentService(private val contents: ContentRepository, private val counts
         const val MAX_CARD_IDS = 20
         const val POPULAR_LIMIT = 10
         const val TOP_LIMIT = 10
+        const val SIMILAR_LIMIT = 6
     }
 }

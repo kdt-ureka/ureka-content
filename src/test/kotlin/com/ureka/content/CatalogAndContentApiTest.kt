@@ -71,6 +71,8 @@ class CatalogAndContentApiTest : IntegrationTest() {
             setOf(
                 "contentId", "title", "originalTitle", "releaseYear", "contentTypeId", "genreIds", "runtimeMinutes", "description",
                 "posterUrl", "backdropUrl", "certification", "directors", "cast", "watchProviders",
+                "tagline", "genreNames", "countryCodes", "voteAverage", "voteCount", "numberOfSeasons", "numberOfEpisodes",
+                "creators", "video",
             ),
             keys(content),
         )
@@ -81,7 +83,7 @@ class CatalogAndContentApiTest : IntegrationTest() {
         assertEquals(movie.toString(), content.path("contentTypeId").asText())
         assertEquals(setOf(drama.toString(), thriller.toString()), content.path("genreIds").toList().map { it.asText() }.toSet())
         assertEquals(2019, content.path("releaseYear").asInt())
-        assertEquals(setOf("personId", "name"), keys(content.path("cast").get(0)))
+        assertEquals(setOf("personId", "name", "characterName", "profileUrl", "isMajorCast"), keys(content.path("cast").get(0)))
         assertEquals("송강호", content.path("cast").get(0).path("name").asText())
         assertEquals(setOf("personId", "name"), keys(content.path("directors").get(0)))
         assertEquals("봉준호", content.path("directors").get(0).path("name").asText())

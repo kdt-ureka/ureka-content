@@ -6,6 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.IdClass
 import jakarta.persistence.Table
 import java.io.Serializable
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -35,6 +36,15 @@ class ContentEntity(
     @Column(name = "is_searchable") var isSearchable: Boolean,
     @Column(name = "manual_hidden") var manualHidden: Boolean,
     @Column(name = "policy_excluded") var policyExcluded: Boolean,
+    @Column(name = "tagline") var tagline: String?,
+    @Column(name = "vote_average") var voteAverage: BigDecimal?,
+    @Column(name = "vote_count") var voteCount: Int?,
+    // 대표 영상은 작품당 최대 1개다. 8칸이 모두 있거나 모두 없다(ERD v1.1). 화면에 쓰는 칸만 적는다.
+    @Column(name = "video_key") var videoKey: String?,
+    @Column(name = "video_name") var videoName: String?,
+    @Column(name = "video_type") var videoType: String?,
+    @Column(name = "video_site") var videoSite: String?,
+    @Column(name = "video_url") var videoUrl: String?,
 )
 
 /** 상영시간과 관람등급은 영화에만 있다. TV는 행이 없어서 조인 결과가 null이 된다. */
@@ -58,6 +68,40 @@ class PreferenceOptionEntity(
     @Column(name = "sort_order") var sortOrder: Int,
     @Column(name = "is_active") var isActive: Boolean,
     @Column(name = "is_available") var isAvailable: Boolean,
+)
+
+/** TV에만 있는 정보다. 영화는 행이 없어서 조인 결과가 null이 된다. */
+@Entity
+@Table(name = "tv_series_details", schema = "catalog")
+class TvSeriesDetailEntity(
+    @Id @Column(name = "content_id") var contentId: UUID,
+    @Column(name = "number_of_seasons") var numberOfSeasons: Int?,
+    @Column(name = "number_of_episodes") var numberOfEpisodes: Int?,
+    @Column(name = "certification_raw") var certificationRaw: String?,
+    @Column(name = "certification_normalized") var certificationNormalized: String?,
+)
+
+/** TMDB 장르 이름표다. 화면 선택지에 없는 장르도 여기에는 이름이 있다. */
+@Entity
+@Table(name = "genres", schema = "catalog")
+class GenreEntity(
+    @Id @Column(name = "genre_id") var genreId: Int,
+    @Column(name = "name") var name: String,
+)
+
+class ContentCountryId(var contentId: UUID? = null, var countryCode: String? = null) : Serializable {
+    override fun equals(other: Any?) =
+        other is ContentCountryId && contentId == other.contentId && countryCode == other.countryCode
+
+    override fun hashCode() = (contentId?.hashCode() ?: 0) * 31 + (countryCode?.hashCode() ?: 0)
+}
+
+@Entity
+@IdClass(ContentCountryId::class)
+@Table(name = "content_countries", schema = "catalog")
+class ContentCountryEntity(
+    @Id @Column(name = "content_id") var contentId: UUID,
+    @Id @Column(name = "country_code") var countryCode: String,
 )
 
 class ContentGenreId(var contentId: UUID? = null, var genreId: Int? = null) : Serializable {
@@ -99,6 +143,7 @@ class PersonEntity(
     @Id @Column(name = "person_id") var personId: Long,
     @Column(name = "name") var name: String?,
     @Column(name = "original_name") var originalName: String?,
+    @Column(name = "profile_path") var profilePath: String?,
 )
 
 class ContentCreditId(var contentId: UUID? = null, var personId: Long? = null, var role: String? = null) : Serializable {
@@ -121,6 +166,8 @@ class ContentCreditEntity(
     @Id @Column(name = "person_id") var personId: Long,
     @Id @Column(name = "role") var role: String,
     @Column(name = "billing_order") var billingOrder: Short?,
+    @Column(name = "character_name") var characterName: String?,
+    @Column(name = "is_major_cast") var isMajorCast: Boolean,
 )
 
 @Entity
