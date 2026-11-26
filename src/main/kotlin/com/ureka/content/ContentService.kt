@@ -60,11 +60,18 @@ class ContentService(
         )
     }
 
-    /** 없는 작품이면 404다. 비슷한 작품이 없거나 조회가 시간 제한을 넘으면 빈 목록이다. */
+    /**
+     * 없는 작품이면 404다. 비슷한 작품이 없거나 조회가 시간 제한을 넘으면 빈 목록이다.
+     * 작품이 있는지 보는 조회도 같은 표를 읽으므로 제한 안에서 함께 실행한다.
+     */
     fun similar(rawId: String): SimilarContents {
         val id = Requests.pathId(rawId)
-        if (contents.summaries(listOf(id)).isEmpty()) throw ApiException(ErrorCode.COMMON_NOT_FOUND)
-        return SimilarContents(publicQueries.within("similar-contents", emptyList()) { contents.similarContents(id, SIMILAR_LIMIT) })
+        return SimilarContents(
+            publicQueries.within("similar-contents", emptyList()) {
+                if (contents.summaries(listOf(id)).isEmpty()) throw ApiException(ErrorCode.COMMON_NOT_FOUND)
+                contents.similarContents(id, SIMILAR_LIMIT)
+            },
+        )
     }
 
     fun topContents(): TopContents =
