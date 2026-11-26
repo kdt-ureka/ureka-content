@@ -36,6 +36,7 @@ class ContentEntity(
     @Column(name = "is_searchable") var isSearchable: Boolean,
     @Column(name = "manual_hidden") var manualHidden: Boolean,
     @Column(name = "policy_excluded") var policyExcluded: Boolean,
+    @Column(name = "is_adult") var isAdult: Boolean,
     @Column(name = "tagline") var tagline: String?,
     @Column(name = "vote_average") var voteAverage: BigDecimal?,
     @Column(name = "vote_count") var voteCount: Int?,

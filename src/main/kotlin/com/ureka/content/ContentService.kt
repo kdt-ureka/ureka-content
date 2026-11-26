@@ -16,7 +16,12 @@ data class ContentCard(val content: ContentSummary, val watchProviders: List<Wat
 data class WatchLink(val contentId: String, val ottProviderId: String, val targetUrl: String)
 
 @Service
-class ContentService(private val contents: ContentRepository, private val counts: SearchCountRecorder, private val clock: Clock) {
+class ContentService(
+    private val contents: ContentRepository,
+    private val counts: SearchCountRecorder,
+    private val clock: Clock,
+    private val publicQueries: PublicQueryLimit,
+) {
     fun catalogs(): Catalogs {
         fun items(kind: String) = contents.options(kind).map { CatalogItem(it.first, it.second) }
         val contentTypes = contents.contentTypes()
@@ -55,15 +60,18 @@ class ContentService(private val contents: ContentRepository, private val counts
         )
     }
 
-    /** 없는 작품이면 404다. 비슷한 작품이 없으면 빈 목록이다. */
+    /** 없는 작품이면 404다. 비슷한 작품이 없거나 조회가 시간 제한을 넘으면 빈 목록이다. */
     fun similar(rawId: String): SimilarContents {
         val id = Requests.pathId(rawId)
         if (contents.summaries(listOf(id)).isEmpty()) throw ApiException(ErrorCode.COMMON_NOT_FOUND)
-        return SimilarContents(contents.similarContents(id, SIMILAR_LIMIT))
+        return SimilarContents(publicQueries.within("similar-contents", emptyList()) { contents.similarContents(id, SIMILAR_LIMIT) })
     }
 
     fun topContents(): TopContents =
-        TopContents(contents.topContents(TOP_LIMIT).mapIndexed { index, summary -> TopContent(index + 1, summary) })
+        TopContents(
+            publicQueries.within("top-contents", emptyList()) { contents.topContents(TOP_LIMIT) }
+                .mapIndexed { index, summary -> TopContent(index + 1, summary) },
+        )
 
     fun cards(rawIds: List<String>, rawProviderIds: List<String>): List<ContentCard> {
         if (rawIds.isEmpty()) throw ApiException.invalid("contentIds", "REQUIRED")

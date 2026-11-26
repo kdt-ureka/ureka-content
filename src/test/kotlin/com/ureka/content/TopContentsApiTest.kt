@@ -45,6 +45,13 @@ class TopContentsApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `성인물은 인기도가 높아도 넣지 않는다`() {
+        popularity(parasite, 999.0)
+        jdbc.update("update catalog.contents set is_adult = true where content_id = ?", parasite)
+        assertEquals(listOf("살인의 추억", "러닝타임 없는 작품"), titles())
+    }
+
+    @Test
     fun `인기도가 같으면 작품 ID 순이다`() {
         assertEquals(listOf("기생충", "살인의 추억", "러닝타임 없는 작품"), titles())
     }

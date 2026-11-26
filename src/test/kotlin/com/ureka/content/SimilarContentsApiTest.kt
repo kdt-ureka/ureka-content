@@ -55,6 +55,13 @@ class SimilarContentsApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `성인물은 장르가 겹쳐도 넣지 않는다`() {
+        val adult = withGenres(13, "성인물", 999.0, 18, 53)
+        jdbc.update("update catalog.contents set is_adult = true where content_id = ?", adult)
+        assertEquals(listOf("살인의 추억"), titles(parasite))
+    }
+
+    @Test
     fun `최대 6편까지만 돌려준다`() {
         (13..20).forEach { withGenres(it, "작품 $it", it.toDouble(), 18) }
         assertEquals(6, similar(parasite).data.path("items").size())

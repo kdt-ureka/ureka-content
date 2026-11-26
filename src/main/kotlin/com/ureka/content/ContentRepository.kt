@@ -212,7 +212,7 @@ class ContentRepository(
 
     /**
      * 비슷한 작품의 임시 기준이다(API-CONTENT-011). TMDB 장르가 많이 겹치는 순, 같으면 인기도 순, ID 순이다.
-     * 통합 검색과 같은 조건으로 검색 제외 작품을 뺀다.
+     * 통합 검색과 같은 조건으로 검색 제외 작품을 빼고, 성인물(is_adult)도 뺀다. 추천의 "성인물은 항상 제외"와 같은 기준이다.
      */
     fun similarContents(id: UUID, limit: Int): List<ContentSummary> {
         val link = QContentGenreEntity.contentGenreEntity
@@ -223,7 +223,7 @@ class ContentRepository(
             .where(
                 link.genreId.`in`(JPAExpressions.select(mine.genreId).from(mine).where(mine.contentId.eq(id))),
                 link.contentId.ne(id),
-                content.isSearchable.isTrue, content.manualHidden.isFalse, content.policyExcluded.isFalse,
+                content.isSearchable.isTrue, content.manualHidden.isFalse, content.policyExcluded.isFalse, content.isAdult.isFalse,
             )
             .groupBy(link.contentId, content.popularity)
             .orderBy(link.genreId.count().desc(), content.popularity.desc(), link.contentId.asc())
@@ -235,11 +235,11 @@ class ContentRepository(
 
     /**
      * 홈 TOP 10의 임시 기준이다(API-CONTENT-010). 수집한 인기도가 높은 순이고 같으면 ID 순이다.
-     * 통합 검색과 같은 조건으로 검색 제외 작품을 뺀다.
+     * 통합 검색과 같은 조건으로 검색 제외 작품을 빼고, 성인물(is_adult)도 뺀다. 로그인 없이 홈 첫 화면에 나오기 때문이다.
      */
     fun topContents(limit: Int): List<ContentSummary> = toSummaries(
         summaryRows()
-            .where(content.isSearchable.isTrue, content.manualHidden.isFalse, content.policyExcluded.isFalse)
+            .where(content.isSearchable.isTrue, content.manualHidden.isFalse, content.policyExcluded.isFalse, content.isAdult.isFalse)
             .orderBy(content.popularity.desc(), content.contentId.asc())
             .limit(limit.toLong())
             .fetch(),
@@ -258,7 +258,7 @@ class ContentRepository(
             .map { Person(it.get(person.personId)!!.toString(), it.get(person.name) ?: it.get(person.originalName)!!) }
     }
 
-    /** 출연진은 배역과 사진까지 준다. 주요 출연진이 먼저, 그다음 크레딧 순서다. */
+    /** 출연진은 배역과 사진까지 준다. 크레딧 순서(billing_order)대로이고, 주요 출연진 여부는 값으로만 내려준다. */
     fun cast(contentId: UUID): List<CastMember> {
         val credit = QContentCreditEntity.contentCreditEntity
         val person = QPersonEntity.personEntity
