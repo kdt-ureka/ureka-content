@@ -42,6 +42,8 @@ class ContentRepository(
     template: JdbcTemplate? = null,
     // 포스터·배경 경로는 TMDB 상대경로다. 이 주소를 앞에 붙여 완성한다.
     @Value("\${ureka.content.image-base-url:https://image.tmdb.org/t/p/w500}") private val imageBaseUrl: String = "",
+    // 배경은 화면 폭을 채우는 가로 그림이라 포스터보다 큰 크기를 쓴다.
+    @Value("\${ureka.content.backdrop-base-url:https://image.tmdb.org/t/p/w1280}") private val backdropBaseUrl: String = "",
 ) {
     /** 검색어 집계는 오래 기다리지 않는다. Spring 6의 JdbcClient에는 문장별 시간 제한이 없어 별도 템플릿으로 건다 */
     private val countJdbc = template?.dataSource
@@ -52,9 +54,9 @@ class ContentRepository(
     private val movie = QMovieDetailEntity.movieDetailEntity
 
     /** 상대경로면 이미지 주소를 앞에 붙인다. 이미 전체 주소인 값은 그대로 쓴다. */
-    private fun imageUrl(path: String?) = when {
+    private fun imageUrl(path: String?, baseUrl: String = imageBaseUrl) = when {
         path == null -> null
-        path.startsWith("/") -> imageBaseUrl.trimEnd('/') + path
+        path.startsWith("/") -> baseUrl.trimEnd('/') + path
         else -> path
     }
 
@@ -65,7 +67,7 @@ class ContentRepository(
     private fun summaryRows(): JPAQuery<Tuple> = query
         .select(
             content.contentId, content.title, content.originalTitle, typeOption.optionId,
-            movie.runtimeMinutes, content.overview, content.posterPath, content.releaseYear,
+            movie.runtimeMinutes, content.overview, content.posterPath, content.releaseYear, content.initialReleaseDate,
             movie.certificationKrNormalized, movie.certificationKrRaw,
         )
         .from(content)
@@ -100,7 +102,8 @@ class ContentRepository(
                 contentId = id.toString(),
                 title = row.get(content.title)!!,
                 originalTitle = row.get(content.originalTitle),
-                releaseYear = row.get(content.releaseYear),
+                // 적재는 공개일만 채운다. 옛 연도 칸은 공개일이 없는 행에만 쓴다(추천 검색 함수와 같은 순서).
+                releaseYear = row.get(content.initialReleaseDate)?.year ?: row.get(content.releaseYear),
                 contentTypeId = row.get(typeOption.optionId)!!.toString(),
                 genreIds = genres[id].orEmpty(),
                 runtimeMinutes = row.get(movie.runtimeMinutes)?.toInt(),
@@ -146,6 +149,24 @@ class ContentRepository(
         if (ids.isEmpty()) return emptyMap()
         return toSummaries(summaryRows().where(content.contentId.`in`(ids)).fetch()).associateBy { it.contentId }
     }
+
+    /** 상세 상단에 쓰는 배경 그림 주소다. 작품이나 경로가 없으면 null이다. */
+    fun backdropUrl(id: UUID): String? = imageUrl(
+        query.select(content.backdropPath).from(content).where(content.contentId.eq(id)).fetchFirst(),
+        backdropBaseUrl,
+    )
+
+    /**
+     * 홈 TOP 10의 임시 기준이다(API-CONTENT-010). 수집한 인기도가 높은 순이고 같으면 ID 순이다.
+     * 통합 검색과 같은 조건으로 검색 제외 작품을 뺀다.
+     */
+    fun topContents(limit: Int): List<ContentSummary> = toSummaries(
+        summaryRows()
+            .where(content.isSearchable.isTrue, content.manualHidden.isFalse, content.policyExcluded.isFalse)
+            .orderBy(content.popularity.desc(), content.contentId.asc())
+            .limit(limit.toLong())
+            .fetch(),
+    )
 
     /** role은 ERD 표기(cast/director/creator)다. 이름이 없으면 원어 이름을 쓴다. */
     fun people(contentId: UUID, role: String): List<Person> {

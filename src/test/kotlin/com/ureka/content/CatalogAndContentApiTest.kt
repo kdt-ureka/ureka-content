@@ -70,7 +70,7 @@ class CatalogAndContentApiTest : IntegrationTest() {
         assertEquals(
             setOf(
                 "contentId", "title", "originalTitle", "releaseYear", "contentTypeId", "genreIds", "runtimeMinutes", "description",
-                "posterUrl", "certification", "directors", "cast", "watchProviders",
+                "posterUrl", "backdropUrl", "certification", "directors", "cast", "watchProviders",
             ),
             keys(content),
         )
@@ -109,6 +109,25 @@ class CatalogAndContentApiTest : IntegrationTest() {
         }
         // originalTitle은 ERD v1.0에서 필수라 원어 제목이 없으면 제목과 같은 값이 온다.
         assertEquals("러닝타임 없는 작품", content.path("originalTitle").asText())
+    }
+
+    @Test
+    fun `배경 그림 경로가 있으면 전체 주소로, 없으면 null로 돌려준다`() {
+        jdbc.update("update catalog.contents set backdrop_path = '/parasite-backdrop.jpg' where content_id = ?", parasite)
+        val withBackdrop = call("GET", "/api/content/v1/contents/$parasite").data.path("content")
+        assertEquals("https://image.tmdb.org/t/p/w1280/parasite-backdrop.jpg", withBackdrop.path("backdropUrl").asText())
+        val without = call("GET", "/api/content/v1/contents/$memories").data.path("content")
+        assertTrue(without.has("backdropUrl"))
+        assertTrue(without.path("backdropUrl").isNull)
+    }
+
+    /** 적재 데이터는 공개일(initial_release_date)만 채우고 옛 release_year 칸은 비워 둔다. */
+    @Test
+    fun `개봉 연도는 공개일에서 먼저 읽고 공개일이 없으면 옛 연도 칸을 쓴다`() {
+        jdbc.update("update catalog.contents set release_year = null, initial_release_date = date '2019-05-30' where content_id = ?", parasite)
+        assertEquals(2019, call("GET", "/api/content/v1/contents/$parasite").data.path("content").path("releaseYear").asInt())
+        jdbc.update("update catalog.contents set release_year = 2003, initial_release_date = null where content_id = ?", memories)
+        assertEquals(2003, call("GET", "/api/content/v1/contents/$memories").data.path("content").path("releaseYear").asInt())
     }
 
     @Test

@@ -45,6 +45,9 @@ class ContentController(private val service: ContentService) {
     @GetMapping("/api/content/v1/popular-searches")
     fun popularSearches() = ApiResponse(service.popularSearches())
 
+    @GetMapping("/api/content/v1/top-contents")
+    fun topContents() = ApiResponse(service.topContents())
+
     @GetMapping("/api/content/v1/people/{personId}/contents")
     fun personContents(
         @PathVariable personId: String,

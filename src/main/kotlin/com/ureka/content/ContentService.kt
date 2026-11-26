@@ -38,12 +38,15 @@ class ContentService(private val contents: ContentRepository, private val counts
         val summary = contents.summaries(listOf(id))[id.toString()] ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
         return ContentDetail(
             summary.contentId, summary.title, summary.originalTitle, summary.releaseYear, summary.contentTypeId, summary.genreIds,
-            summary.runtimeMinutes, summary.description, summary.posterUrl, summary.certification,
+            summary.runtimeMinutes, summary.description, summary.posterUrl, contents.backdropUrl(id), summary.certification,
             directors = contents.people(id, "director"),
             cast = contents.people(id, "cast"),
             watchProviders = contents.watchProviders(listOf(id))[id.toString()].orEmpty(),
         )
     }
+
+    fun topContents(): TopContents =
+        TopContents(contents.topContents(TOP_LIMIT).mapIndexed { index, summary -> TopContent(index + 1, summary) })
 
     fun cards(rawIds: List<String>, rawProviderIds: List<String>): List<ContentCard> {
         if (rawIds.isEmpty()) throw ApiException.invalid("contentIds", "REQUIRED")
@@ -142,5 +145,6 @@ class ContentService(private val contents: ContentRepository, private val counts
         const val MAX_QUERY = 100
         const val MAX_CARD_IDS = 20
         const val POPULAR_LIMIT = 10
+        const val TOP_LIMIT = 10
     }
 }

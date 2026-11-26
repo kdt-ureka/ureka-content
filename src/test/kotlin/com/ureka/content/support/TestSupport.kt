@@ -138,7 +138,7 @@ abstract class IntegrationTest {
         jdbc.update(
             "insert into catalog.contents (content_id, content_type, title, original_title, overview, release_year, initial_release_date, " +
                 "media_type, fetched_at_utc, is_searchable, search_excluded_at) " +
-                "values (?, 'movie', ?, ?, ?, ?, make_date(coalesce(?, 1900), 1, 1), 'movie', now(), true, null)",
+                "values (?, 'movie', ?, ?, ?, ?, make_date(?, 1, 1), 'movie', now(), true, null)",
             id, title, title, description, year, year,
         )
         jdbc.update("insert into catalog.movie_details (content_id, runtime_minutes) values (?, ?)", id, runtime)

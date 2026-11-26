@@ -44,6 +44,7 @@ data class ContentDetail(
     val runtimeMinutes: Int?,
     val description: String?,
     val posterUrl: String?,
+    val backdropUrl: String?,
     val certification: String?,
     val directors: List<Person>,
     val cast: List<Person>,
@@ -63,4 +64,6 @@ data class ContentHit(override val id: String, val title: String) : SearchHit {
 data class PersonHit(override val type: String, override val id: String, val name: String) : SearchHit
 data class RecentSearch(val recentSearchId: String, val query: String, val searchedAt: Instant)
 data class PopularSearch(val rank: Int, val query: String)
+data class TopContent(val rank: Int, val content: ContentSummary)
+data class TopContents(val items: List<TopContent>)
 data class PopularSearches(val items: List<PopularSearch>, val updatedAt: Instant)
