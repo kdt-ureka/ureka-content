@@ -62,7 +62,8 @@ class ReferenceDataMigrationTest {
             listOf("MOVIE_DRAMA", "MOVIE_THRILLER", "MOVIE_CRIME"),
             db.queryForList(
                 "select g.code from catalog.preference_options g join catalog.preference_options p on p.option_id = g.parent_option_id " +
-                    "where g.kind = 'GENRE' and p.code = 'MOVIE' order by g.sort_order",
+                    // V22가 영화·드라마에 새 선택지 13개를 꺼진 채로 넣었다. 켜진 선택지는 그대로 3개다.
+                    "where g.kind = 'GENRE' and p.code = 'MOVIE' and g.is_active order by g.sort_order",
                 String::class.java,
             ),
         )
@@ -97,7 +98,8 @@ class ReferenceDataMigrationTest {
                 String::class.java,
             ),
         )
-        assertEquals(1, db.queryForObject("select count(*) from catalog.mapping_versions where is_active", Int::class.java))
+        // V22가 genre-map-v2를 지원 버전으로 더했다. 현재 버전은 genre-map-v1 그대로다.
+        assertEquals(2, db.queryForObject("select count(*) from catalog.mapping_versions where is_active", Int::class.java))
         assertEquals("genre-map-v1", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
         assertEquals(
             1,
