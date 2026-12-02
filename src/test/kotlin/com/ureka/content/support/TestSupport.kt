@@ -182,7 +182,13 @@ abstract class IntegrationTest {
 
     private fun sign(subject: UUID, type: String, family: UUID?, ttl: Duration): String {
         val builder = JWTClaimsSet.Builder().issuer("ureka-auth").subject(subject.toString()).claim("typ", type)
-            .expirationTime(Date.from(clock.instant().plus(ttl)))
+            .issueTime(Date.from(clock.instant())).expirationTime(Date.from(clock.instant().plus(ttl)))
+        // JWT·actor 계약: 비회원은 actor_id가 sub와 같고 roles와 fid가 없다. 회원은 actor_id가 따로 있고 roles가 있다.
+        if (type == "guest") {
+            builder.claim("actor_id", subject.toString())
+        } else {
+            builder.claim("actor_id", UUID.randomUUID().toString()).claim("roles", listOf("USER"))
+        }
         family?.let { builder.claim("fid", it.toString()) }
         return SignedJWT(JWSHeader(JWSAlgorithm.RS256), builder.build()).apply { sign(signer) }.serialize()
     }
