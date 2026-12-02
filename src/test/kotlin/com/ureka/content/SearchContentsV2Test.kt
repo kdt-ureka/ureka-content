@@ -317,7 +317,7 @@ class SearchContentsV2Test {
         assertEquals(0, metadata.path("result_count").path("famous").asInt()) // 유명작 기준을 넘는 A는 관련도와 겹쳐 빠진다
         assertEquals(2, metadata.path("semantic_pool_size").asInt())
         assertEquals("rag-rerank-v2", metadata.path("policy_version").asText())
-        assertEquals(21, metadata.path("capabilities").path("filters").size())
+        assertEquals(23, metadata.path("capabilities").path("filters").size())
         assertEquals(listOf("media"), metadata.path("capabilities").path("applied_filters").map { it.asText() })
     }
 
