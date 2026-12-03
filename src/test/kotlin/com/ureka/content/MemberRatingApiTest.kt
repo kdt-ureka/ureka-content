@@ -35,6 +35,8 @@ private object FakeChat {
     @Volatile var status = 200
     @Volatile var rawBody: String? = null
     @Volatile var delay: Duration = Duration.ZERO
+    /** true면 요청을 받고도 답하지 않고 연결을 끊는다. */
+    @Volatile var dropConnection = false
     @Volatile var clicksBody = """{"items":[],"nextCursor":null}"""
 
     private val eligibility = Regex("^/internal/v1/actors/([^/]+)/contents/([^/]+)/rating-eligibility$")
@@ -46,7 +48,7 @@ private object FakeChat {
     }
 
     fun reset() {
-        calls.clear(); proofs.clear(); status = 200; rawBody = null; delay = Duration.ZERO
+        calls.clear(); proofs.clear(); status = 200; rawBody = null; delay = Duration.ZERO; dropConnection = false
         clicksBody = """{"items":[],"nextCursor":null}"""
     }
 
@@ -59,6 +61,7 @@ private object FakeChat {
         val path = exchange.requestURI.path
         calls += Call(path, exchange.requestURI.rawQuery, exchange.requestHeaders.getFirst("X-Internal-Token"), exchange.requestHeaders.getFirst("X-Request-Id"))
         if (!delay.isZero) Thread.sleep(delay.toMillis())
+        if (dropConnection) return
         val match = eligibility.matchEntire(path)
         val body = rawBody ?: if (match != null) """{"eligible":${"${match.groupValues[1]}/${match.groupValues[2]}" in proofs}}""" else clicksBody
         val bytes = body.toByteArray()
@@ -296,6 +299,18 @@ class MemberRatingApiTest : IntegrationTest() {
         assertEquals("COMMON_SERVICE_UNAVAILABLE", put(parasite, """{"rating":4}""").errorCode())
         val elapsed = Duration.ofNanos(System.nanoTime() - started)
         assertTrue(elapsed < Duration.ofMillis(2500), "2초 제한을 넘겨 기다렸다: $elapsed")
+        assertEquals(0, rowCount())
+    }
+
+    @Test
+    fun `chat이 답하지 않고 연결을 끊어도 다시 보내지 않고 503이다`() {
+        clicked(parasite)
+        FakeChat.dropConnection = true
+        assertEquals("COMMON_SERVICE_UNAVAILABLE", put(parasite, """{"rating":4}""").errorCode())
+        assertEquals(1, FakeChat.calls.size, "chat에 요청을 한 번만 보내야 한다")
+        FakeChat.calls.clear()
+        assertEquals(503, eligible().status)
+        assertEquals(1, FakeChat.calls.size, "chat에 요청을 한 번만 보내야 한다")
         assertEquals(0, rowCount())
     }
 

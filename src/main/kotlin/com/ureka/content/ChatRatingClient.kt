@@ -27,6 +27,8 @@ data class RecommendationClicks(val items: List<RecommendationClick>, val nextCu
  * chat의 추천 클릭 증명을 묻는다(INT-CHAT-001, INT-CHAT-002).
  *
  * 연결부터 본문 수신까지 합쳐 2초 안에 끝나지 않으면 포기하고, 다시 시도하지 않는다.
+ * JDK의 HttpClient는 연결에 실패하거나 응답 전에 연결이 끊기면 GET을 스스로 한 번 더 보낸다.
+ * 이 동작은 JVM 속성으로만 끌 수 있어서, 이 클래스를 처음 읽을 때 속성을 넣는다(아래 companion의 init).
  * 시간 초과, 연결 실패, 200이 아닌 응답, 형식이 다른 응답은 모두 503이다.
  * 하나만 예외다. 목록 조회에서 커서를 보냈는데 chat이 400으로 답하면 커서가 틀린 것이라 400이다.
  */
@@ -98,6 +100,12 @@ class ChatRatingClient(
     }
 
     private companion object {
+        init {
+            // 시도 횟수의 상한을 1로 둔다. HttpClient가 첫 요청을 보내기 전에 넣어야 적용된다.
+            // JVM 전체에 적용되며, 이 서비스에서 HttpClient를 쓰는 곳은 이 클래스뿐이다.
+            System.setProperty("jdk.httpclient.redirects.retrylimit", "1")
+        }
+
         val TIMEOUT: Duration = Duration.ofSeconds(2)
         val CANONICAL_UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
         const val OK = 200
