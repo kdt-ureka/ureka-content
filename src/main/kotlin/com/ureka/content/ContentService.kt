@@ -21,6 +21,7 @@ class ContentService(
     private val counts: SearchCountRecorder,
     private val clock: Clock,
     private val publicQueries: PublicQueryLimit,
+    private val ratings: MemberRatingRepository,
 ) {
     fun catalogs(): Catalogs {
         fun items(kind: String) = contents.options(kind).map { CatalogItem(it.first, it.second) }
@@ -165,15 +166,20 @@ class ContentService(
         val requestId = Requests.pathId(cleanupRequestId)
         val kind = subjectKind?.takeIf { it in SUBJECT_KINDS } ?: throw ApiException.invalid("subjectKind", "INVALID_VALUE")
         val subject = Requests.bodyId(subjectId, "subjectId")
+        // 별점 저장과 같은 줄에 선다. 저장이 차단 여부를 확인한 뒤에 정리가 끼어들면 지운 별점이 다시 생긴다.
+        if (kind == MEMBER) ratings.lockMember(subject)
         if (contents.completedCleanup(kind, subject) == requestId) return
         val now = clock.instant()
         contents.blockSubject(requestId, kind, subject, now)
         contents.deleteAllRecent(subject)
+        // 별점의 user_id는 회원 ID다. 비회원 정리로는 지우지 않는다.
+        if (kind == MEMBER) ratings.deleteAll(subject)
         contents.completeCleanup(kind, subject, now)
     }
 
     private companion object {
-        val SUBJECT_KINDS = setOf("MEMBER", "GUEST")
+        const val MEMBER = "MEMBER"
+        val SUBJECT_KINDS = setOf(MEMBER, "GUEST")
         const val MAX_QUERY = 100
         const val MAX_CARD_IDS = 20
         const val POPULAR_LIMIT = 10

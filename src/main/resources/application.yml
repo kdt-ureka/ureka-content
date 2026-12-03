@@ -68,3 +68,5 @@ ureka:
     sweep-interval: ${CONTENT_SWEEP_INTERVAL:PT10M}
     # 포스터·배경은 상대경로로 저장한다. 이 주소를 앞에 붙여 완성한다.
     image-base-url: ${IMAGE_BASE_URL:https://image.tmdb.org/t/p/w500}
+    # 별점 자격을 묻는 chat 내부 API의 주소다(예: http://ureka-chat). 비어 있으면 자격 확인이 필요한 요청은 503이다.
+    chat-base-url: ${CHAT_BASE_URL:}

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
@@ -14,6 +15,7 @@ import org.springframework.core.env.Environment
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -49,7 +51,9 @@ class JvmMetricsDisabledTest {
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
         val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$unusedManagementPort/actuator/health"))
             .timeout(Duration.ofSeconds(3)).GET().build()
-        assertThrows(ConnectException::class.java) { client.send(request, HttpResponse.BodyHandlers.ofString()) }
+        // 별점의 chat 호출이 HttpClient의 자동 재시도를 꺼 두면 ConnectException이 다른 IOException의 원인으로 들어간다.
+        val failure = assertThrows(IOException::class.java) { client.send(request, HttpResponse.BodyHandlers.ofString()) }
+        assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it is ConnectException }, failure.toString())
     }
 
     @Test
