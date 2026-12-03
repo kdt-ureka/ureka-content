@@ -630,20 +630,21 @@ class SearchContentsV1Test {
         embedding(document(movieA), oneHot(0))
         embedding(document(tvC), oneHot(0))
 
+        // genre-map-v2는 V22의 seed라서, 전환과 복귀는 이 테스트만 쓰는 매핑 버전으로 확인한다.
         val groupId = "00000000-0000-7000-8000-000000000101"
         val selectedId = "00000000-0000-7000-8000-000000000111"
-        db.update("insert into catalog.mapping_versions (mapping_version, is_active) values ('genre-map-v2', false)")
+        db.update("insert into catalog.mapping_versions (mapping_version, is_active) values ('genre-map-test', false)")
         db.update(
             "insert into catalog.mapping_group_rules (mapping_version, group_option_id, media_types) " +
-                "values ('genre-map-v2', ?::uuid, ARRAY['movie'])",
+                "values ('genre-map-test', ?::uuid, ARRAY['movie'])",
             groupId,
         )
         db.update(
             "insert into catalog.mapping_genre_rules (mapping_version, selected_option_id, group_option_id, any_genre_ids) " +
-                "values ('genre-map-v2', ?::uuid, ?::uuid, ARRAY[18])",
+                "values ('genre-map-test', ?::uuid, ?::uuid, ARRAY[18])",
             selectedId, groupId,
         )
-        db.update("update catalog.mapping_versions set is_active = true where mapping_version = 'genre-map-v2'")
+        db.update("update catalog.mapping_versions set is_active = true where mapping_version = 'genre-map-test'")
 
         fun filter(media: List<String>) = mapOf<String, Any?>(
             "group_option_id" to groupId,
@@ -653,20 +654,50 @@ class SearchContentsV1Test {
             "any_genre_ids" to listOf(18),
         )
         val v1 = search(oneHot(0), spec(filterGroups = listOf(filter(listOf("movie", "tv")))))
-        val v2 = search(oneHot(0), spec(mappingVersion = "genre-map-v2", filterGroups = listOf(filter(listOf("movie")))))
+        val v2 = search(oneHot(0), spec(mappingVersion = "genre-map-test", filterGroups = listOf(filter(listOf("movie")))))
         assertEquals(setOf(movieA.toString(), tvC.toString()), v1.path("items").map { it.path("content_id").asText() }.toSet())
         assertEquals(listOf(movieA.toString()), v2.path("items").map { it.path("content_id").asText() })
-        assertEquals("genre-map-v2", v2.path("metadata").path("mapping_version").asText())
+        assertEquals("genre-map-test", v2.path("metadata").path("mapping_version").asText())
 
-        db.execute("select catalog.set_current_mapping_version('genre-map-v2')")
-        assertEquals("genre-map-v2", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
+        db.execute("select catalog.set_current_mapping_version('genre-map-test')")
+        assertEquals("genre-map-test", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
         val oldVersionAfterSwitch = search(oneHot(0), spec(filterGroups = listOf(filter(listOf("movie", "tv")))))
         assertEquals(setOf(movieA.toString(), tvC.toString()), oldVersionAfterSwitch.path("items").map { it.path("content_id").asText() }.toSet())
         assertEquals("genre-map-v1", oldVersionAfterSwitch.path("metadata").path("mapping_version").asText())
         db.execute("select catalog.set_current_mapping_version('genre-map-v1')")
         assertEquals("genre-map-v1", db.queryForObject("select mapping_version from catalog.mapping_versions where is_current", String::class.java))
-        db.update("update catalog.mapping_versions set is_active = false where mapping_version = 'genre-map-v2'")
+        db.update("update catalog.mapping_versions set is_active = false where mapping_version = 'genre-map-test'")
+        assertEquals("MAPPING_VERSION_MISMATCH", searchErrorDetail(oneHot(0), spec(mappingVersion = "genre-map-test")))
+    }
+
+    @Test
+    fun `유형 조건을 쓰는 매핑 버전은 v1 함수에서 거절하고 genre-map-v1은 그대로 받는다`() {
+        // V24: genre-map-v2의 그룹 규칙에는 content_types가 있다. v1 함수는 유형을 거르지 못하므로 받지 않는다.
+        content(movieA, mediaType = "movie")
+        genres(movieA, 18)
+        embedding(document(movieA), oneHot(0))
+        val filter = mapOf<String, Any?>(
+            "group_option_id" to "00000000-0000-7000-8000-000000000101",
+            "selected_option_ids" to listOf("00000000-0000-7000-8000-000000000111"),
+            "media_types" to listOf("movie", "tv"),
+            "must_genre_ids" to emptyList<Int>(),
+            "any_genre_ids" to listOf(18),
+        )
+
+        // 그룹에 content_types가 없으면 V20까지는 유형을 거르지 않은 결과를 OK로 돌려줬다.
+        assertEquals("MAPPING_VERSION_MISMATCH", searchErrorDetail(oneHot(0), spec(mappingVersion = "genre-map-v2", filterGroups = listOf(filter))))
+        // 그룹에 content_types가 있으면 V20까지는 모르는 키라서 INVALID_SEARCH_INPUT이었다.
+        assertEquals(
+            "MAPPING_VERSION_MISMATCH",
+            searchErrorDetail(oneHot(0), spec(mappingVersion = "genre-map-v2", filterGroups = listOf(filter + ("content_types" to listOf("MOVIE"))))),
+        )
+        // 그룹이 없는 요청도 같은 매핑 버전이면 거절한다.
         assertEquals("MAPPING_VERSION_MISMATCH", searchErrorDetail(oneHot(0), spec(mappingVersion = "genre-map-v2")))
+
+        // genre-map-v1 요청은 그대로다. v1 함수는 content_types 키를 모른다.
+        val v1 = search(oneHot(0), spec(filterGroups = listOf(filter)))
+        assertEquals(listOf(movieA.toString()), v1.path("items").map { it.path("content_id").asText() })
+        assertInvalidSearchInput(oneHot(0), spec(filterGroups = listOf(filter + ("content_types" to listOf("MOVIE")))), label = "v1 매핑에 content_types")
     }
 
     @Test

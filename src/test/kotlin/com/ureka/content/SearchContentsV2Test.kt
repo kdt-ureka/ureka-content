@@ -348,28 +348,27 @@ class SearchContentsV2Test {
 
     @Test
     fun `media 조건과 TV 종류의 판정`() {
+        // TV 종류는 작품의 유형 값만 보고 정한다(3.1절, 2026-12-01 변경, V23). TV 형식과 장르는 보지 않는다.
         val film = movie()
         val series = tv(tvType = "Scripted")
-        val realityByType = tv(tvType = "Reality")
-        val talkByType = tv(tvType = "Talk Show")
-        val varietyByContentType = tv(tvType = "Scripted", contentType = "VARIETY")
-        val varietyByGenre = tv(tvType = "Scripted", genres = listOf(10764))
-        val talkByGenre = tv(tvType = null, genres = listOf(10767))
-        val documentaryByType = tv(tvType = "Documentary")
-        val newsByType = tv(tvType = "News")
-        val factual = tv(contentType = "FACTUAL")
-        val animationByContentType = tv(contentType = "ANIMATION")
-        val animationByGenre = tv(genres = listOf(16))
-        val documentaryByGenre = tv(genres = listOf(99))
-        val newsByGenre = tv(tvType = null, genres = listOf(10763))
-        // variety와 other의 조건에 모두 해당하면 variety다.
-        val both = tv(tvType = "Documentary", genres = listOf(10764))
-        // tv_type이 비어 있어도 나머지 두 값으로 판정하고, 어느 조건에도 해당하지 않으면 series다.
+        // 유형이 영화·드라마면 Reality·Talk Show·Documentary 형식이나 리얼리티·다큐 장르가 있어도 series다.
+        val seriesWithRealityType = tv(tvType = "Reality")
+        val seriesWithTalkType = tv(tvType = "Talk Show")
+        val seriesWithRealityGenre = tv(tvType = "Scripted", genres = listOf(10764))
+        val seriesWithDocumentaryType = tv(tvType = "Documentary", genres = listOf(99))
+        val seriesWithAnimationGenre = tv(genres = listOf(16))
         val noType = tv(tvType = null)
+        val varietyByContentType = tv(tvType = "Scripted", contentType = "VARIETY")
+        val varietyWithDocumentary = tv(tvType = "Documentary", contentType = "VARIETY", genres = listOf(99))
+        val factual = tv(contentType = "FACTUAL")
+        // 유형이 시사·교양이나 애니메이션이면 리얼리티·토크 장르가 있어도 other다.
+        val factualWithReality = tv(tvType = "Reality", contentType = "FACTUAL", genres = listOf(10764))
+        val animationByContentType = tv(contentType = "ANIMATION")
+        val animationWithTalk = tv(tvType = null, contentType = "ANIMATION", genres = listOf(10767))
 
-        val variety = setOf(realityByType, talkByType, varietyByContentType, varietyByGenre, talkByGenre, both)
-        val other = setOf(documentaryByType, newsByType, factual, animationByContentType, animationByGenre, documentaryByGenre, newsByGenre)
-        val seriesSet = setOf(series, noType)
+        val variety = setOf(varietyByContentType, varietyWithDocumentary)
+        val other = setOf(factual, factualWithReality, animationByContentType, animationWithTalk)
+        val seriesSet = setOf(series, seriesWithRealityType, seriesWithTalkType, seriesWithRealityGenre, seriesWithDocumentaryType, seriesWithAnimationGenre, noType)
 
         val all = search(spec(relevanceLimit = 100))
         val kinds = all.path("relevance").associate { UUID.fromString(it.path("content_id").asText()) to it.path("tv_kind") }
