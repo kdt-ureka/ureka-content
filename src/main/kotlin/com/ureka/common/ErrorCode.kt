@@ -23,6 +23,7 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     PERSONA_CUSTOM_EXISTS(HttpStatus.CONFLICT, "이미 나만의 페르소나가 있습니다."),
     CHAT_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "처리 중인 요청이 있습니다."),
     CHAT_DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 사용할 수 있는 메시지를 모두 사용했습니다."),
+    CONTENT_RATING_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "추천받은 작품을 보러 간 기록이 있어야 평가할 수 있습니다."),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "잠시 후 다시 시도해 주세요."),
     AI_UPSTREAM_ERROR(HttpStatus.BAD_GATEWAY, "추천을 가져오지 못했습니다."),
     AI_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "추천 서비스를 사용할 수 없습니다."),

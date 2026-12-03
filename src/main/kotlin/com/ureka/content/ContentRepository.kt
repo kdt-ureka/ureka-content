@@ -66,6 +66,9 @@ class ContentRepository(
         else -> path
     }
 
+    /** 별점 목록의 작품 카드도 같은 포스터 주소를 쓴다. */
+    fun posterUrl(path: String?): String? = imageUrl(path)
+
     /**
      * 작품 요약의 공통 조회다. 유형 옵션은 (kind, code)로 맞춰 반드시 있어야 하므로 inner join이고,
      * 상영시간은 영화에만 있어 left join이다. TV는 그 열이 null이 된다. 관람등급은 영화와 TV가 표가 달라 둘 다 붙인다.
