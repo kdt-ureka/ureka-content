@@ -26,6 +26,25 @@ class CatalogAndContentApiTest : IntegrationTest() {
         assertEquals(2, data.path("otts").size())
         assertEquals(1, data.path("contentTypes").size())
         assertEquals(0, data.path("eras").size())
+        assertEquals(0, data.path("countries").size())
+    }
+
+    private fun addCountry(n: Int, code: String, label: String, order: Int, active: Boolean = true) = jdbc.update(
+        "insert into catalog.preference_options (option_id, kind, code, label, sort_order, is_active) values (?, 'COUNTRY', ?, ?, ?, ?)",
+        id(n), code, label, order, active,
+    )
+
+    @Test
+    fun `선호 국가는 활성 선택지만 화면 순서대로 코드와 이름으로 돌려준다`() {
+        // 넣는 순서와 코드 순서를 화면 순서와 다르게 둬서, 정렬 기준이 sort_order임을 확인한다.
+        addCountry(70, "US", "미국", 2)
+        addCountry(71, "KR", "한국", 1)
+        addCountry(72, "HK", "홍콩", 3)
+        addCountry(73, "JP", "일본", 4, active = false)
+        val countries = call("GET", "/api/content/v1/catalogs").data.path("countries").toList()
+        assertEquals(listOf("KR", "US", "HK"), countries.map { it.path("code").asText() })
+        assertEquals(listOf("한국", "미국", "홍콩"), countries.map { it.path("label").asText() })
+        assertTrue(countries.all { keys(it) == setOf("code", "label") })
     }
 
     @Test

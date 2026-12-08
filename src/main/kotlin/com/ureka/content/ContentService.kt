@@ -34,6 +34,7 @@ class ContentService(
                 .filter { it.contentTypeId in availableTypes },
             otts = contents.activeOtts(),
             eras = items("ERA"),
+            countries = contents.countryOptions(),
             situations = items("SITUATION"),
             moods = items("MOOD"),
         )
