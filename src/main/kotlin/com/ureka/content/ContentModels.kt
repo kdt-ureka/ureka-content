@@ -9,11 +9,13 @@ data class CatalogItem(val id: String, val label: String)
 data class ContentTypeOption(val contentTypeId: String, val name: String, val available: Boolean)
 data class Genre(val id: String, val label: String, val contentTypeId: String)
 data class OttOption(val ottProviderId: String, val label: String)
+data class CountryOption(val code: String, val label: String)
 data class Catalogs(
     val contentTypes: List<ContentTypeOption>,
     val genres: List<Genre>,
     val otts: List<OttOption>,
     val eras: List<CatalogItem>,
+    val countries: List<CountryOption>,
     val situations: List<CatalogItem>,
     val moods: List<CatalogItem>,
 )

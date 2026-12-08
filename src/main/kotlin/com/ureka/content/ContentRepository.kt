@@ -135,6 +135,17 @@ class ContentRepository(
             .map { Triple(it.get(o.optionId).toString(), it.get(o.label)!!, it.get(o.parentOptionId)?.toString()) }
     }
 
+    /** 선호 국가 선택지다. 다른 선택지와 달리 UUID가 아니라 ISO 국가 코드를 돌려준다(API-CONTENT-001 `countries`). */
+    fun countryOptions(): List<CountryOption> {
+        val o = QPreferenceOptionEntity.preferenceOptionEntity
+        return query.select(o.code, o.label)
+            .from(o)
+            .where(o.kind.eq("COUNTRY"), o.isActive.isTrue)
+            .orderBy(o.sortOrder.asc(), o.code.asc())
+            .fetch()
+            .map { CountryOption(it.get(o.code)!!, it.get(o.label)!!) }
+    }
+
     fun contentTypes(): List<ContentTypeOption> {
         val o = QPreferenceOptionEntity.preferenceOptionEntity
         return query.select(o.optionId, o.label, o.isAvailable)

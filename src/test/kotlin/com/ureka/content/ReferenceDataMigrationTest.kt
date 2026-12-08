@@ -3,12 +3,13 @@ package com.ureka.content
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 
-/** 빈 DB에 마이그레이션만 돌려도 OTT와 선택지(장르·시기·상황·기분)가 들어 있어야 한다. 공용 테스트 DB는 TRUNCATE하므로 전용 DB를 쓴다. */
+/** 빈 DB에 마이그레이션만 돌려도 OTT와 선택지(장르·시기·국가·상황·기분)가 들어 있어야 한다. 공용 테스트 DB는 TRUNCATE하므로 전용 DB를 쓴다. */
 class ReferenceDataMigrationTest {
     private val expectedCountryCodes = setOf(
         "AE", "AF", "AL", "AM", "AN", "AR", "AT", "AU", "AW", "AZ",
@@ -74,6 +75,31 @@ class ReferenceDataMigrationTest {
         assertEquals(listOf("2020S", "2010S", "2000S", "1990S", "ANY"), codes("ERA"))
         assertEquals(listOf("MEAL", "BEDTIME", "MOVIE", "WEEKEND", "TOGETHER", "ANY"), codes("SITUATION"))
         assertEquals(listOf("HAPPY", "DEPRESSED", "SAD", "ANGRY", "COMFORT"), codes("MOOD"))
+    }
+
+    @Test
+    fun `선호 국가 8개국이 화면 순서와 한국어 이름으로 들어간다`() {
+        assertEquals(listOf("KR", "US", "JP", "CN", "GB", "FR", "CA", "HK"), codes("COUNTRY"))
+        assertEquals(
+            listOf("한국", "미국", "일본", "중국", "영국", "프랑스", "캐나다", "홍콩"),
+            db.queryForList("select label from catalog.preference_options where kind = 'COUNTRY' and is_active order by sort_order", String::class.java),
+        )
+        // FK가 없으므로 선택지 코드가 국가 기준 표에 모두 있는지 여기서 확인한다.
+        assertEquals(
+            0,
+            db.queryForObject(
+                "select count(*) from catalog.preference_options o where o.kind = 'COUNTRY' " +
+                    "and not exists (select 1 from catalog.countries c where c.country_code = o.code)",
+                Int::class.java,
+            ),
+        )
+    }
+
+    @Test
+    fun `선택지 종류는 정해진 값만 받는다`() {
+        assertThrows<org.springframework.dao.DataIntegrityViolationException> {
+            db.update("insert into catalog.preference_options (option_id, kind, code, label) values ('00000000-0000-7000-8000-000000000999', 'REGION', 'ASIA', '아시아')")
+        }
     }
 
     @Test
