@@ -787,7 +787,8 @@ class SearchContentsV3Test {
         )
         assertEquals(definerRole, function["owner"])
         assertEquals(true, function["definer"])
-        assertEquals("{\"search_path=pg_catalog, pg_temp\"}", function["config"])
+        // V30(이슈 #74): 함수 안에서 nested loop 결합을 끈다. 함수를 다시 정의할 때 이 설정이 빠지면 여기서 걸린다.
+        assertEquals("{\"search_path=pg_catalog, pg_temp\",enable_nestloop=off}", function["config"])
         assertFalse(db.queryForObject("select has_schema_privilege(?, 'rag', 'CREATE')", Boolean::class.java, definerRole)!!)
 
         val migrationUser = db.queryForObject("select current_user", String::class.java)
