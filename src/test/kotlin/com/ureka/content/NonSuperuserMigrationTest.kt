@@ -64,20 +64,23 @@ class NonSuperuserMigrationTest {
         assertTrue(result.getOrNull()!!.migrationsExecuted > 0, "실행된 migration이 없습니다")
 
         // 함수가 최소권한 전용 소유자에게 넘어갔는지, caller 역할이 EXECUTE를 받았는지 비슈퍼유저 경로로도 확인한다.
-        val owner = asSuperuser.queryForObject(
-            "select r.rolname from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner " +
-                "where n.nspname = 'rag' and p.proname = 'search_contents_v1'",
-            String::class.java,
-        )
-        assertEquals("${temporary}_rag_search_definer", owner)
+        // V28: 검색 함수 v3도 같은 순서로 소유권을 옮기므로 같이 확인한다.
+        for (function in listOf("search_contents_v1", "search_contents_v3")) {
+            val owner = asSuperuser.queryForObject(
+                "select r.rolname from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner " +
+                    "where n.nspname = 'rag' and p.proname = '$function'",
+                String::class.java,
+            )
+            assertEquals("${temporary}_rag_search_definer", owner, function)
 
-        val callerExecuteCount = asSuperuser.queryForObject(
-            "select count(*) from pg_proc p cross join lateral aclexplode(p.proacl) a " +
-                "join pg_roles r on r.oid = a.grantee " +
-                "where p.proname = 'search_contents_v1' and r.rolname = '${temporary}_recommend_search' and a.privilege_type = 'EXECUTE'",
-            Int::class.java,
-        )
-        assertEquals(1, callerExecuteCount, "recommend_search 역할이 EXECUTE를 받지 못했습니다")
+            val callerExecuteCount = asSuperuser.queryForObject(
+                "select count(*) from pg_proc p cross join lateral aclexplode(p.proacl) a " +
+                    "join pg_roles r on r.oid = a.grantee " +
+                    "where p.proname = '$function' and r.rolname = '${temporary}_recommend_search' and a.privilege_type = 'EXECUTE'",
+                Int::class.java,
+            )
+            assertEquals(1, callerExecuteCount, "recommend_search 역할이 $function 의 EXECUTE를 받지 못했습니다")
+        }
 
         // 남는 권한 확인(PR 문서화 대상): 역할을 만든 migrator는 PostgreSQL 16+ 규칙상 생성 시점에
         // 받은 ADMIN OPTION 행 하나만 남아야 한다. V14가 소유권 이전에 쓴 임시 SET 멤버십(INHERIT

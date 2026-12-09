@@ -66,7 +66,7 @@ class CatalogV1TablesTest {
 
     @Test
     fun `추천 검색과 수집 스키마가 생긴다`() {
-        assertEquals(listOf("content_embeddings", "content_search_documents", "rerank_policies"), tables("rag"))
+        assertEquals(listOf("content_embeddings", "content_search_documents", "preference_base_rates", "rerank_policies"), tables("rag"))
         assertEquals(listOf("ingestion_ott_observations", "ingestion_runs"), tables("ingest"))
     }
 
