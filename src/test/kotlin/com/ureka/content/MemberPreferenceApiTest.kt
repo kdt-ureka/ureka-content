@@ -5,11 +5,19 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 class MemberPreferenceApiTest : IntegrationTest() {
     @Autowired private lateinit var maintenance: ContentMaintenance
+    @Autowired private lateinit var preferences: MemberPreferenceRepository
+    @Autowired private lateinit var transactions: PlatformTransactionManager
     private fun detail(body: String, bearer: String? = memberToken(), contentId: String = parasite.toString()) =
         call("POST", "/api/content/v1/contents/$contentId/detail-views", body, bearer)
 
@@ -155,6 +163,50 @@ class MemberPreferenceApiTest : IntegrationTest() {
         assertEquals(0, jdbc.queryForObject("select count(*) from catalog.member_preference_events where content_id = ? and occurred_at < '2026-09-09'", Int::class.java, noRuntime))
         assertEquals(1, jdbc.queryForObject("select count(*) from catalog.member_preference_events where action = 'NOT_INTERESTED'", Int::class.java))
         assertEquals(1, jdbc.queryForObject("select count(*) from catalog.member_preference_events where action = 'WATCH_CLICK'", Int::class.java))
+    }
+
+    @Test
+    fun `정리는 200줄을 그대로 두고 201줄인 다른 회원만 한 줄 지운다`() {
+        clock.set(Instant.parse("2026-12-09T00:00:00Z"))
+        val other = id(31)
+        repeat(200) { event(noRuntime, "DETAIL_VIEW", "RECOMMENDATION", "2026-10-01T00:00:00Z") }
+        repeat(201) { event(noRuntime, "DETAIL_VIEW", "RECOMMENDATION", "2026-10-01T00:00:00Z", other) }
+        maintenance.sweepPreferences()
+        assertEquals(200, rows())
+        assertEquals(200, jdbc.queryForObject("select count(*) from catalog.member_preference_events where user_id = ?", Int::class.java, other))
+    }
+
+    @Test
+    fun `두 정리와 새 클릭이 겹쳐도 회원 잠금 뒤 다시 세고 보호할 클릭을 남긴다`() {
+        clock.set(Instant.parse("2026-12-09T00:00:00Z"))
+        val other = id(31)
+        repeat(201) { event(noRuntime, "DETAIL_VIEW", "RECOMMENDATION", "2026-10-01T00:00:00Z") }
+        repeat(201) { event(noRuntime, "DETAIL_VIEW", "RECOMMENDATION", "2026-10-01T00:00:00Z", other) }
+        val workers = Executors.newFixedThreadPool(3)
+        val started = CountDownLatch(3)
+        var jobs = emptyList<Future<*>>()
+        try {
+            // 세 작업이 같은 회원 잠금에 대기하도록 한 트랜잭션에서 잠금을 먼저 잡는다.
+            TransactionTemplate(transactions).executeWithoutResult {
+                preferences.lockMember(member)
+                jobs = listOf(
+                    workers.submit { started.countDown(); maintenance.sweepPreferences() },
+                    workers.submit { started.countDown(); maintenance.sweepPreferences() },
+                    workers.submit { started.countDown(); assertEquals(204, notify("concurrent-watch").status) },
+                )
+                assertEquals(true, started.await(5, TimeUnit.SECONDS))
+                assertEquals(true, jobs.all { !it.isDone })
+            }
+            // 잠금이 풀린 뒤 세 작업이 끝난다. 클릭이 두 정리 뒤에 저장되면 잠시 201줄일 수 있다.
+            jobs.forEach { it.get(15, TimeUnit.SECONDS) }
+            assertEquals(true, rows() in 200..201)
+            assertEquals(200, jdbc.queryForObject("select count(*) from catalog.member_preference_events where user_id = ?", Int::class.java, other))
+            maintenance.sweepPreferences()
+            assertEquals(200, rows())
+            assertEquals(1, jdbc.queryForObject("select count(*) from catalog.member_preference_events where user_id = ? and action = 'WATCH_CLICK'", Int::class.java, member))
+        } finally {
+            workers.shutdownNow()
+        }
     }
 
     @Test

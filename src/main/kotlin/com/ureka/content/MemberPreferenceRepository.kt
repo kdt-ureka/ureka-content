@@ -83,12 +83,22 @@ class MemberPreferenceRepository(private val jdbc: JdbcClient, private val ratin
         jdbc.sql("delete from catalog.member_preference_events where user_id = ?").param(userId).update()
     }
 
-    fun deleteExpired(cutoff: Instant): Int = jdbc
-        .sql("delete from catalog.member_preference_events where occurred_at < ?")
-        .param(Timestamp.from(cutoff)).update()
+    /** 후보 조회는 잠금 밖에서 해도 된다. 실제 개수와 보호 대상은 회원 잠금 뒤 다시 계산한다. */
+    fun membersToSweep(cutoff: Instant): List<UUID> = jdbc.sql(
+        """
+        select user_id from catalog.member_preference_events
+        group by user_id
+        having count(*) > 200 or bool_or(occurred_at < :cutoff)
+        order by user_id
+        """.trimIndent(),
+    ).param("cutoff", Timestamp.from(cutoff)).query(UUID::class.java).list()
+
+    fun deleteExpired(userId: UUID, cutoff: Instant): Int = jdbc
+        .sql("delete from catalog.member_preference_events where user_id = ? and occurred_at < ?")
+        .params(userId, Timestamp.from(cutoff)).update()
 
     /** 200줄을 넘은 회원에게서 오래된 비보호 줄만 지운다. 보호 줄은 200줄을 넘어도 남긴다. */
-    fun trimExcess(cutoff: Instant): Int = jdbc.sql(
+    fun trimExcess(userId: UUID, cutoff: Instant): Int = jdbc.sql(
         """
         with per_content as (
             select user_id, content_id,
@@ -98,7 +108,7 @@ class MemberPreferenceRepository(private val jdbc: JdbcClient, private val ratin
                             when action = 'DETAIL_VIEW' and screen <> 'RECOMMENDATION' then 1 else 0 end) as weight,
                    max(occurred_at) as last_at
             from catalog.member_preference_events
-            where occurred_at >= :cutoff
+            where user_id = :userId and occurred_at >= :cutoff
             group by user_id, content_id
         ), protected_clicks as (
             select user_id, content_id from (
@@ -115,10 +125,11 @@ class MemberPreferenceRepository(private val jdbc: JdbcClient, private val ratin
                    (e.action <> 'NOT_INTERESTED' and p.content_id is null) as unprotected
             from catalog.member_preference_events e
             left join protected_clicks p on p.user_id = e.user_id and p.content_id = e.content_id
+            where e.user_id = :userId
         )
         delete from catalog.member_preference_events e using candidates c
         where e.user_id = c.user_id and e.event_id = c.event_id
           and c.unprotected and c.oldest_unprotected <= c.total - 200
         """.trimIndent(),
-    ).param("cutoff", Timestamp.from(cutoff)).update()
+    ).param("userId", userId).param("cutoff", Timestamp.from(cutoff)).update()
 }
