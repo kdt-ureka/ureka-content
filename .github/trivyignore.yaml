@@ -17,16 +17,17 @@
 #     expired_at: 2026-12-01
 #     purls:
 #       - pkg:maven/org.example/example-lib
-# 2026-11-09 송준혁 승인. Trivy는 GHSA 기준 CRITICAL로 표시하지만 고친 OSS 버전은 Spring Framework 7.0.9(Boot 4)뿐이다.
+# 2026-12-09 갱신(CN 승인 필요). 두 CVE 모두 수정판이 있다: Spring Framework 7.0.9(OSS, Boot 4 계열)와 6.2.20(Enterprise 전용).
+# Boot 3.5.16이 3.5 계열의 마지막 OSS 릴리스(Framework 6.2.19)라 이 계열에서 쓸 수 있는 OSS 수정판이 없다. Boot 4 전환은 별도 작업이고, Framework 7을 Boot 3에 단독으로 올리지 않는다.
 # 뷰 렌더링(XsltView 등)이나 SSE view fragment를 도입하면 즉시 재검토하고, 지원되는 수정판이나 Boot 전환 시 지운다.
 vulnerabilities:
   - id: CVE-2026-47884
-    statement: "Spring 자체 평가 MEDIUM. 조건(XsltView 사용 + /** 매핑 뷰 렌더링 + 뷰 이름 미지정)에 해당하지 않음: XsltView·ViewResolver·ModelAndView·뷰 템플릿 없음, 컨트롤러는 REST와 @ResponseBody뿐(11/09 코드 확인). 담당 송준혁, kdt-ureka/ureka-content#24, 재검토 2026-12-02"
-    expired_at: 2026-12-09
+    statement: "Spring 자체 평가 MEDIUM. 조건(XsltView 사용 + /** 매핑 뷰 렌더링 + 뷰 이름 미지정)에 해당하지 않음: XsltView·ViewResolver·ModelAndView·템플릿 엔진·템플릿 리소스 없음, @Controller는 @ResponseBody로 문자열을 돌려주는 문서 화면 하나뿐, 나머지는 REST(12/09 main b6f0b0f 소스·의존성 재확인). 수정판은 있으나 Boot 3.5 OSS로는 올릴 수 없음. 담당 CN, kdt-ureka/ureka-content#24, 재검토 2026-12-16"
+    expired_at: 2026-12-23
     purls:
       - pkg:maven/org.springframework/spring-webmvc
   - id: CVE-2026-47890
-    statement: "Spring 자체 평가 LOW. 조건(SSE로 view fragment 전송 + 공격자가 스트림 데이터 제어)에 해당하지 않음: SseEmitter·ResponseBodyEmitter·FragmentsRendering·뷰 템플릿 없음(11/09 코드 확인). 담당 송준혁, kdt-ureka/ureka-content#24, 재검토 2026-12-02"
-    expired_at: 2026-12-09
+    statement: "Spring 자체 평가 LOW. 조건(SSE로 view fragment 전송 + 공격자가 스트림 데이터 제어)에 해당하지 않음: SseEmitter·ResponseBodyEmitter·FragmentsRendering·뷰 템플릿 없음(12/09 main b6f0b0f 소스·의존성 재확인). 수정판은 있으나 Boot 3.5 OSS로는 올릴 수 없음. 담당 CN, kdt-ureka/ureka-content#24, 재검토 2026-12-16"
+    expired_at: 2026-12-23
     purls:
       - pkg:maven/org.springframework/spring-webmvc
