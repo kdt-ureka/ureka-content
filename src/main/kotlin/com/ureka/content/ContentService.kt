@@ -22,6 +22,7 @@ class ContentService(
     private val clock: Clock,
     private val publicQueries: PublicQueryLimit,
     private val ratings: MemberRatingRepository,
+    private val preferences: MemberPreferenceRepository,
 ) {
     fun catalogs(): Catalogs {
         fun items(kind: String) = contents.options(kind).map { CatalogItem(it.first, it.second) }
@@ -174,7 +175,10 @@ class ContentService(
         contents.blockSubject(requestId, kind, subject, now)
         contents.deleteAllRecent(subject)
         // 별점의 user_id는 회원 ID다. 비회원 정리로는 지우지 않는다.
-        if (kind == MEMBER) ratings.deleteAll(subject)
+        if (kind == MEMBER) {
+            ratings.deleteAll(subject)
+            preferences.deleteAll(subject)
+        }
         contents.completeCleanup(kind, subject, now)
     }
 
