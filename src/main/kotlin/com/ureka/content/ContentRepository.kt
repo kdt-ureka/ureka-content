@@ -227,6 +227,7 @@ class ContentRepository(
     /**
      * 그 작품을 보기 좋은 상황 문장이다(API-CONTENT-002, ureka-docs#133).
      * 생성이 끝난 검색 문서 가운데 가장 최신 판의 값을 고치지 않고 저장된 순서대로 준다. 없으면 빈 목록이다.
+     * 표가 배열 안의 NULL 원소는 막지 않으므로, NULL 원소는 건너뛰고 나머지 순서는 그대로 둔다.
      */
     fun situations(id: UUID): List<String> = jdbc.sql(
         """
@@ -235,7 +236,7 @@ class ContentRepository(
         order by document_version desc limit 1
         """.trimIndent(),
     ).param(id)
-        .query { rs, _ -> (rs.getArray(1).array as Array<*>).map { it as String } }
+        .query { rs, _ -> (rs.getArray(1).array as Array<*>).filterIsInstance<String>() }
         .optional()
         .orElse(emptyList())
 

@@ -144,6 +144,26 @@ class ContentDetailExtrasApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `보기 좋은 상황의 NULL 원소는 건너뛰고 나머지는 저장된 순서대로 돌려준다`() {
+        document(parasite, 1, "completed")
+        jdbc.update(
+            "update rag.content_search_documents set situations = array[null, '비 오는 밤', null, '가족과 함께 볼 때', null]::text[] " +
+                "where content_id = ?",
+            parasite,
+        )
+        assertEquals(listOf("비 오는 밤", "가족과 함께 볼 때"), situations(parasite))
+    }
+
+    @Test
+    fun `보기 좋은 상황의 원소가 모두 NULL이면 빈 배열이다`() {
+        document(parasite, 1, "completed")
+        jdbc.update("update rag.content_search_documents set situations = array[null, null]::text[] where content_id = ?", parasite)
+        val content = detail(parasite)
+        assertTrue(content.path("situations").isArray)
+        assertEquals(0, content.path("situations").size())
+    }
+
+    @Test
     fun `판이 여럿이면 생성이 끝난 가장 최신 판의 값을 돌려준다`() {
         document(parasite, 1, "completed", "첫 판")
         document(parasite, 2, "completed", "둘째 판")
