@@ -225,6 +225,21 @@ class ContentRepository(
     }
 
     /**
+     * 그 작품을 보기 좋은 상황 문장이다(API-CONTENT-002, ureka-docs#133).
+     * 생성이 끝난 검색 문서 가운데 가장 최신 판의 값을 고치지 않고 저장된 순서대로 준다. 없으면 빈 목록이다.
+     */
+    fun situations(id: UUID): List<String> = jdbc.sql(
+        """
+        select situations from rag.content_search_documents
+        where content_id = ? and generation_status = 'completed'
+        order by document_version desc limit 1
+        """.trimIndent(),
+    ).param(id)
+        .query { rs, _ -> (rs.getArray(1).array as Array<*>).map { it as String } }
+        .optional()
+        .orElse(emptyList())
+
+    /**
      * 비슷한 작품의 임시 기준이다(API-CONTENT-011). TMDB 장르가 많이 겹치는 순, 같으면 인기도 순, ID 순이다.
      * 통합 검색과 같은 조건으로 검색 제외 작품을 빼고, 성인물(is_adult)도 뺀다. 추천의 "성인물은 항상 제외"와 같은 기준이다.
      */

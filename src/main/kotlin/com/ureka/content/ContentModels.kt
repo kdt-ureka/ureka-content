@@ -86,6 +86,8 @@ data class ContentDetail(
     val numberOfEpisodes: Int?,
     val creators: List<Person>,
     val video: ContentVideo?,
+    /** 그 작품을 보기 좋은 상황 문장. AI가 미리 만든 값이며, 몇 개를 보여 줄지는 화면이 정한다. 없으면 빈 배열이다. */
+    val situations: List<String>,
 )
 
 /** type으로 구분하는 합집합이다. 분기마다 클래스를 나눠 다른 분기의 키가 응답에 나가지 않게 한다. */
