@@ -40,10 +40,10 @@ class MemberPreferenceRepository(private val jdbc: JdbcClient, private val ratin
     fun upsertIgnored(userId: UUID, eventId: String, contentId: UUID, occurredAt: Instant) {
         jdbc.sql(
             """
-            insert into catalog.member_preference_events (user_id, event_id, content_id, action, screen, occurred_at)
+            insert into catalog.member_preference_events as existing (user_id, event_id, content_id, action, screen, occurred_at)
             values (:userId, :eventId, :contentId, 'NOT_INTERESTED', 'RECOMMENDATION', :occurredAt)
             on conflict (user_id, content_id) where action = 'NOT_INTERESTED'
-            do update set occurred_at = excluded.occurred_at
+            do update set occurred_at = greatest(existing.occurred_at, excluded.occurred_at)
             """.trimIndent(),
         ).param("userId", userId).param("eventId", eventId).param("contentId", contentId)
             .param("occurredAt", Timestamp.from(occurredAt)).update()

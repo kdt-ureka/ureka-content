@@ -13,8 +13,9 @@ class MemberPreferenceApiTest : IntegrationTest() {
     private fun detail(body: String, bearer: String? = memberToken(), contentId: String = parasite.toString()) =
         call("POST", "/api/content/v1/contents/$contentId/detail-views", body, bearer)
 
-    private fun notify(eventId: String, action: String = "WATCH_CLICK", screen: String = "CONTENT_DETAIL", contentId: UUID = parasite) =
-        internal("POST", "/internal/v1/users/$member/preference-events", """{"eventId":"$eventId","contentId":"$contentId","action":"$action","screen":"$screen","occurredAt":"2026-12-07T09:00:00Z"}""")
+    private fun notify(eventId: String, action: String = "WATCH_CLICK", screen: String = "CONTENT_DETAIL", contentId: UUID = parasite,
+                       occurredAt: String = "2026-12-07T09:00:00Z") =
+        internal("POST", "/internal/v1/users/$member/preference-events", """{"eventId":"$eventId","contentId":"$contentId","action":"$action","screen":"$screen","occurredAt":"$occurredAt"}""")
 
     private fun rows() = jdbc.queryForObject("select count(*) from catalog.member_preference_events where user_id = ?", Int::class.java, member)!!
 
@@ -57,6 +58,17 @@ class MemberPreferenceApiTest : IntegrationTest() {
         assertEquals(1, rows())
         assertEquals("ignore-1", jdbc.queryForObject("select event_id from catalog.member_preference_events where user_id = ? and action = 'NOT_INTERESTED'", String::class.java, member))
         assertNotEquals(null, jdbc.queryForObject("select occurred_at from catalog.member_preference_events where user_id = ? and action = 'NOT_INTERESTED'", java.sql.Timestamp::class.java, member))
+    }
+
+    @Test
+    fun `관심 없음 알림이 역순으로 도착해도 실제로 늦게 누른 시각을 유지한다`() {
+        assertEquals(204, notify("ignore-new", "NOT_INTERESTED", "RECOMMENDATION", occurredAt = "2026-12-07T10:05:00Z").status)
+        assertEquals(204, notify("ignore-old", "NOT_INTERESTED", "RECOMMENDATION", occurredAt = "2026-12-07T10:00:00Z").status)
+        assertEquals(1, rows())
+        assertEquals("2026-12-07T10:05:00Z", jdbc.queryForObject(
+            "select occurred_at from catalog.member_preference_events where user_id = ? and content_id = ? and action = 'NOT_INTERESTED'",
+            java.sql.Timestamp::class.java, member, parasite,
+        )!!.toInstant().toString())
     }
 
     @Test
