@@ -91,7 +91,7 @@ class CatalogAndContentApiTest : IntegrationTest() {
                 "contentId", "title", "originalTitle", "releaseYear", "contentTypeId", "genreIds", "runtimeMinutes", "description",
                 "posterUrl", "backdropUrl", "certification", "directors", "cast", "watchProviders",
                 "tagline", "genreNames", "countryCodes", "voteAverage", "voteCount", "numberOfSeasons", "numberOfEpisodes",
-                "creators", "video",
+                "creators", "video", "situations",
             ),
             keys(content),
         )

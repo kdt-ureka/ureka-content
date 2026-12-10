@@ -60,6 +60,7 @@ class ContentService(
             numberOfEpisodes = extras.numberOfEpisodes,
             creators = contents.people(id, "creator"),
             video = extras.video,
+            situations = contents.situations(id),
         )
     }
 

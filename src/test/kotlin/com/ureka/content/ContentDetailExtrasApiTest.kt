@@ -124,6 +124,66 @@ class ContentDetailExtrasApiTest : IntegrationTest() {
         assertEquals("황동혁", content.path("creators").get(0).path("name").asText())
     }
 
+    /** 검색 문서 한 판을 넣는다. 실패한 판은 표의 CHECK 때문에 실패 사유가 있어야 하고, 생성이 끝난 판은 생성 시각이 있어야 한다. */
+    private fun document(content: UUID, version: Int, status: String, vararg situations: String) {
+        jdbc.update(
+            "insert into rag.content_search_documents (content_id, document_version, title_snapshot, overview_hash, content_hash, " +
+                "generation_status, failure_reason, generated_at, situations) " +
+                "values (?, ?, 'title', repeat('a', 64), repeat('b', 64), ?, " +
+                "case when ? = 'failed' then 'test' end, case when ? = 'completed' then now() end, ?::text[])",
+            content, version, status, status, status, "{" + situations.joinToString(",") { "\"$it\"" } + "}",
+        )
+    }
+
+    private fun situations(id: UUID): List<String> = detail(id).path("situations").toList().map { it.asText() }
+
+    @Test
+    fun `보기 좋은 상황은 저장된 값을 순서대로 모두 돌려준다`() {
+        document(parasite, 1, "completed", "가족과 함께 볼 때", "반전이 있는 영화가 당길 때", "비 오는 밤")
+        assertEquals(listOf("가족과 함께 볼 때", "반전이 있는 영화가 당길 때", "비 오는 밤"), situations(parasite))
+    }
+
+    @Test
+    fun `보기 좋은 상황의 NULL 원소는 건너뛰고 나머지는 저장된 순서대로 돌려준다`() {
+        document(parasite, 1, "completed")
+        jdbc.update(
+            "update rag.content_search_documents set situations = array[null, '비 오는 밤', null, '가족과 함께 볼 때', null]::text[] " +
+                "where content_id = ?",
+            parasite,
+        )
+        assertEquals(listOf("비 오는 밤", "가족과 함께 볼 때"), situations(parasite))
+    }
+
+    @Test
+    fun `보기 좋은 상황의 원소가 모두 NULL이면 빈 배열이다`() {
+        document(parasite, 1, "completed")
+        jdbc.update("update rag.content_search_documents set situations = array[null, null]::text[] where content_id = ?", parasite)
+        val content = detail(parasite)
+        assertTrue(content.path("situations").isArray)
+        assertEquals(0, content.path("situations").size())
+    }
+
+    @Test
+    fun `판이 여럿이면 생성이 끝난 가장 최신 판의 값을 돌려준다`() {
+        document(parasite, 1, "completed", "첫 판")
+        document(parasite, 2, "completed", "둘째 판")
+        document(parasite, 3, "processing", "생성 중인 판")
+        document(parasite, 4, "failed", "실패한 판")
+        document(parasite, 5, "pending", "기다리는 판")
+        assertEquals(listOf("둘째 판"), situations(parasite))
+    }
+
+    @Test
+    fun `생성이 끝난 문서가 없으면 보기 좋은 상황은 null이 아니라 빈 배열이다`() {
+        document(parasite, 1, "pending", "기다리는 판")
+        document(memories, 1, "completed")
+        listOf(parasite, memories, noRuntime).forEach { id ->
+            val content = detail(id)
+            assertTrue(content.path("situations").isArray, "$id")
+            assertEquals(0, content.path("situations").size(), "$id")
+        }
+    }
+
     @Test
     fun `영화는 시즌 수와 회차 수가 null이고 제작자는 빈 배열이다`() {
         val content = detail(parasite)
