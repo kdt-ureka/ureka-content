@@ -77,6 +77,10 @@ class ContentController(private val service: ContentService) {
     fun cards(@RequestParam contentIds: List<String>, @RequestParam(required = false) ottProviderIds: List<String>?) =
         ItemsResponse(service.cards(contentIds, ottProviderIds.orEmpty()))
 
+    /** INT-CONTENT-006. 체류시간 Agent(ureka-agent)가 회원이 누른 인물의 이름을 얻을 때 부른다. */
+    @GetMapping("/internal/v1/people")
+    fun people(@RequestParam personIds: List<String>) = ItemsResponse(service.people(personIds))
+
     @GetMapping("/internal/v1/contents/{contentId}/watch-links/{ottProviderId}")
     fun watchLink(@PathVariable contentId: String, @PathVariable ottProviderId: String) = service.watchLink(contentId, ottProviderId)
 

@@ -106,6 +106,16 @@ class ContentService(
         return WatchLink(contentId.toString(), providerId.toString(), url)
     }
 
+    /** 없는 인물 ID는 결과에서 뺀다(INT-CONTENT-002와 같은 방식). 순서는 요청한 순서다. */
+    fun people(rawIds: List<String>): List<PersonName> {
+        if (rawIds.isEmpty()) throw ApiException.invalid("personIds", "REQUIRED")
+        if (rawIds.size > MAX_PERSON_IDS) throw ApiException.invalid("personIds", "TOO_MANY")
+        val ids = rawIds.map { it.toLongOrNull()?.takeIf { id -> id > 0 } ?: throw ApiException.invalid("personIds", "INVALID_FORMAT") }.distinct()
+        val names = contents.persons(ids)
+        val eligible = contents.keywordEligible(ids)
+        return ids.mapNotNull { id -> names[id.toString()]?.let { PersonName(it.personId, it.name, id in eligible) } }
+    }
+
     fun personContents(rawId: String, limit: String?, cursor: String?): Page<ContentSummary> {
         val id = Requests.personId(rawId)
         val paging = Paging.of(limit, cursor, "people:$id:contents")
@@ -188,6 +198,7 @@ class ContentService(
         val SUBJECT_KINDS = setOf(MEMBER, "GUEST")
         const val MAX_QUERY = 100
         const val MAX_CARD_IDS = 20
+        const val MAX_PERSON_IDS = 20
         const val POPULAR_LIMIT = 10
         const val TOP_LIMIT = 10
         const val SIMILAR_LIMIT = 6

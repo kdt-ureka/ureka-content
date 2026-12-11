@@ -18,6 +18,7 @@ class InternalApiTest : IntegrationTest() {
     private val routes = listOf(
         Triple("GET", "/internal/v1/contents?contentIds=$parasite", null),
         Triple("GET", "/internal/v1/contents/$parasite/watch-links/$netflix", null),
+        Triple("GET", "/internal/v1/people?personIds=$songKangHo", null),
         Triple("DELETE", "/internal/v1/actors/${id(98)}", null),
         Triple("PUT", "/internal/v1/subject-cleanups/${id(97)}", """{"subjectKind":"MEMBER","subjectId":"${id(96)}","actorId":"${id(95)}"}"""),
     )
@@ -62,6 +63,41 @@ class InternalApiTest : IntegrationTest() {
         } finally {
             jdbc.execute("drop trigger fail_delete on catalog.recent_searches")
             jdbc.execute("drop function catalog.fail_delete")
+        }
+    }
+
+    @Test
+    fun `인물 이름 조회는 요청한 순서로 이름과 키워드 가능 여부를 주고 없는 ID는 뺀다`() {
+        val creator = 9001L
+        val uncredited = 9002L
+        jdbc.update("insert into catalog.people (person_id, name, original_name) values (?, '제작자', null), (?, null, 'No Credit')", creator, uncredited)
+        jdbc.update("insert into catalog.content_credits (content_id, person_id, role, billing_order) values (?, ?, 'creator', null)", parasite, creator)
+
+        val result = internal("GET", "/internal/v1/people?personIds=$bongJoonHo,$creator,999999,$songKangHo,$uncredited,$bongJoonHo")
+        assertEquals(200, result.status)
+        val items = result.body.path("items").map { Triple(it.path("personId").asText(), it.path("name").asText(), it.path("keywordEligible").asBoolean()) }
+        assertEquals(
+            listOf(
+                Triple("$bongJoonHo", "봉준호", true),
+                Triple("$creator", "제작자", false),
+                Triple("$songKangHo", "송강호", true),
+                Triple("$uncredited", "No Credit", false),
+            ),
+            items,
+        )
+        // 응답 항목은 명세의 세 필드만 담는다.
+        assertEquals(setOf("personId", "name", "keywordEligible"), result.body.path("items")[0].fieldNames().asSequence().toSet())
+        assertEquals(setOf("items"), result.body.fieldNames().asSequence().toSet())
+    }
+
+    @Test
+    fun `인물 이름 조회는 ID가 없거나 20개를 넘거나 형식이 틀리면 400이다`() {
+        assertEquals(400, internal("GET", "/internal/v1/people").status)
+        assertEquals(400, internal("GET", "/internal/v1/people?personIds=").status)
+        assertEquals(400, internal("GET", "/internal/v1/people?personIds=${(1..21).joinToString(",")}").status)
+        assertEquals(200, internal("GET", "/internal/v1/people?personIds=${(1..20).joinToString(",")}").status)
+        for (bad in listOf("abc", "0", "-1", "1.5", parasite.toString())) {
+            assertEquals(400, internal("GET", "/internal/v1/people?personIds=$bad").status, bad)
         }
     }
 
