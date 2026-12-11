@@ -320,6 +320,20 @@ class ContentRepository(
             .associate { it.get(p.personId).toString() to Person(it.get(p.personId).toString(), it.get(p.name) ?: it.get(p.originalName)!!) }
     }
 
+    /**
+     * 출연자(cast)나 감독(director)으로 한 편 이상 등록된 인물이다. 감독은 영화에만 저장되고 TV를 만든 사람은 creator라서,
+     * 이 조건이 "영화 감독·출연자, TV 출연자"와 같다(ureka-docs PR #177 리뷰에서 recommend 담당이 확인).
+     */
+    fun keywordEligible(ids: Collection<Long>): Set<Long> {
+        if (ids.isEmpty()) return emptySet()
+        val credit = QContentCreditEntity.contentCreditEntity
+        return query.select(credit.personId).distinct()
+            .from(credit)
+            .where(credit.personId.`in`(ids), credit.role.`in`("cast", "director"))
+            .fetch()
+            .toSet()
+    }
+
     fun personExists(id: Long): Boolean {
         val p = QPersonEntity.personEntity
         return query.selectOne().from(p).where(p.personId.eq(id)).fetchFirst() != null
