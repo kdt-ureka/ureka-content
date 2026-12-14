@@ -35,8 +35,11 @@ data class ContentSummary(
 
 data class Person(val personId: String, val name: String)
 
-/** INT-CONTENT-006의 응답 항목. keywordEligible은 검색이 이름으로 찾을 수 있는 인물(영화 감독·출연자, TV 출연자)인지다. */
-data class PersonName(val personId: String, val name: String, val keywordEligible: Boolean)
+/**
+ * INT-CONTENT-006의 응답 항목. keywordEligible은 검색이 이름으로 찾을 수 있는 인물(영화 감독·출연자, TV 출연자)인지다.
+ * directedMovieCount는 검색할 수 있는 영화 연출작 수이고, 같은 시리즈는 1편으로 센다. 없으면 0이다.
+ */
+data class PersonName(val personId: String, val name: String, val keywordEligible: Boolean, val directedMovieCount: Int)
 
 /** 출연진 한 명. 배역과 사진은 수집된 작품에만 있다. */
 data class CastMember(

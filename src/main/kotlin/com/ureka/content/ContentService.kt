@@ -113,7 +113,8 @@ class ContentService(
         val ids = rawIds.map { it.toLongOrNull()?.takeIf { id -> id > 0 } ?: throw ApiException.invalid("personIds", "INVALID_FORMAT") }.distinct()
         val names = contents.persons(ids)
         val eligible = contents.keywordEligible(ids)
-        return ids.mapNotNull { id -> names[id.toString()]?.let { PersonName(it.personId, it.name, id in eligible) } }
+        val directed = contents.directedMovieCounts(ids)
+        return ids.mapNotNull { id -> names[id.toString()]?.let { PersonName(it.personId, it.name, id in eligible, directed[id] ?: 0) } }
     }
 
     fun personContents(rawId: String, limit: String?, cursor: String?): Page<ContentSummary> {
