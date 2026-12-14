@@ -78,6 +78,17 @@ class ReferenceDataMigrationTest {
     }
 
     @Test
+    fun `기분 선택지는 이름만 바뀌고 ID와 순서는 그대로다`() {
+        assertEquals(
+            listOf("141:웃고 싶을 때 볼", "142:우울할 때 볼", "143:울고 싶을 때 볼", "144:화가 날 때", "145:위로가 필요한"),
+            db.queryForList(
+                "select right(option_id::text, 3) || ':' || label from catalog.preference_options where kind = 'MOOD' and is_active order by sort_order",
+                String::class.java,
+            ),
+        )
+    }
+
+    @Test
     fun `선호 국가 8개국이 화면 순서와 한국어 이름으로 들어간다`() {
         assertEquals(listOf("KR", "US", "JP", "CN", "GB", "FR", "CA", "HK"), codes("COUNTRY"))
         assertEquals(
