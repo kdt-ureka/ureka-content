@@ -27,6 +27,7 @@ class ContentEntity(
     @Column(name = "original_title") var originalTitle: String,
     @Column(name = "content_type") var contentType: String,
     @Column(name = "content_type_kind") var contentTypeKind: String?,
+    @Column(name = "media_type") var mediaType: String?,
     @Column(name = "release_year") var releaseYear: Int?,
     @Column(name = "overview") var overview: String,
     @Column(name = "initial_release_date") var initialReleaseDate: LocalDate?,
@@ -56,6 +57,8 @@ class MovieDetailEntity(
     @Column(name = "runtime_minutes") var runtimeMinutes: Short?,
     @Column(name = "certification_kr_raw") var certificationKrRaw: String?,
     @Column(name = "certification_kr_normalized") var certificationKrNormalized: String?,
+    // 같은 시리즈의 영화는 이 번호가 같다. 시리즈가 아니면 null이다.
+    @Column(name = "collection_id") var collectionId: Long?,
 )
 
 @Entity

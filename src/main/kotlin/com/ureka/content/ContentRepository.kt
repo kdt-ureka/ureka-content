@@ -334,6 +334,27 @@ class ContentRepository(
             .toSet()
     }
 
+    /**
+     * 인물별 영화 연출작 수다. 감독 작품이 없는 인물은 결과에 없다.
+     * 검색 함수(rag.search_contents_v3)가 후보로 쓰는 범위에 맞춰 검색 제외 작품과 성인물을 뺀다.
+     * 검색 함수는 같은 시리즈에서 한 편만 남기므로, 같은 시리즈는 1편으로 센다(ureka-docs PR #205).
+     */
+    fun directedMovieCounts(ids: Collection<Long>): Map<Long, Int> {
+        if (ids.isEmpty()) return emptyMap()
+        val credit = QContentCreditEntity.contentCreditEntity
+        return query.select(credit.personId, content.contentId, movie.collectionId)
+            .from(credit)
+            .join(content).on(content.contentId.eq(credit.contentId))
+            .leftJoin(movie).on(movie.contentId.eq(content.contentId))
+            .where(
+                credit.personId.`in`(ids), credit.role.eq("director"),
+                content.mediaType.eq("movie"), content.isSearchable.isTrue, content.isAdult.isFalse,
+            )
+            .fetch()
+            .groupBy { it.get(credit.personId)!! }
+            .mapValues { (_, rows) -> rows.distinctBy { it.get(movie.collectionId) ?: it.get(content.contentId) }.size }
+    }
+
     fun personExists(id: Long): Boolean {
         val p = QPersonEntity.personEntity
         return query.selectOne().from(p).where(p.personId.eq(id)).fetchFirst() != null

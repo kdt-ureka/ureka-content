@@ -85,9 +85,62 @@ class InternalApiTest : IntegrationTest() {
             ),
             items,
         )
-        // 응답 항목은 명세의 세 필드만 담는다.
-        assertEquals(setOf("personId", "name", "keywordEligible"), result.body.path("items")[0].fieldNames().asSequence().toSet())
+        // 응답 항목은 명세의 네 필드만 담는다.
+        assertEquals(setOf("personId", "name", "keywordEligible", "directedMovieCount"), result.body.path("items")[0].fieldNames().asSequence().toSet())
         assertEquals(setOf("items"), result.body.fieldNames().asSequence().toSet())
+    }
+
+    private fun directedCounts(vararg ids: Long): Map<Long, Int?> =
+        internal("GET", "/internal/v1/people?personIds=${ids.joinToString(",")}").body.path("items")
+            .associate { it.path("personId").asLong() to it.path("directedMovieCount").takeIf(JsonNode::isInt)?.asInt() }
+
+    private fun direct(person: Long, vararg contents: UUID) = contents.forEach {
+        jdbc.update("insert into catalog.content_credits (content_id, person_id, role, billing_order) values (?, ?, 'director', null)", it, person)
+    }
+
+    @Test
+    fun `연출작 수는 같은 시리즈를 1편으로 세고 감독 작품이 없으면 0이다`() {
+        val series = 9101L
+        val mixed = 9102L
+        jdbc.update("insert into catalog.people (person_id, name) values (?, '시리즈 감독'), (?, '섞인 감독')", series, mixed)
+        jdbc.update("insert into catalog.collections (collection_id, name) values (9201, '시리즈 1'), (9202, '시리즈 2')")
+        try {
+            val movies = (50..54).map(::id)
+            movies.forEach { content(it, "연출작 $it") }
+            jdbc.update("update catalog.movie_details set collection_id = 9201 where content_id in (?, ?, ?)", movies[0], movies[1], movies[2])
+            jdbc.update("update catalog.movie_details set collection_id = 9202 where content_id = ?", movies[3])
+            direct(series, movies[0], movies[1], movies[2])
+            // 시리즈 1의 두 편(1) + 시리즈 2의 한 편(1) + 시리즈가 아닌 세 편(3)
+            direct(mixed, movies[0], movies[1], movies[3], movies[4], parasite, memories)
+
+            // 봉준호는 시리즈가 아닌 영화 두 편을 연출했고, 송강호는 출연만 했다.
+            assertEquals(
+                mapOf(series to 1, mixed to 5, bongJoonHo to 2, songKangHo to 0),
+                directedCounts(series, mixed, bongJoonHo, songKangHo),
+            )
+            direct(bongJoonHo, noRuntime)
+            assertEquals(mapOf(bongJoonHo to 3), directedCounts(bongJoonHo))
+        } finally {
+            // 시리즈 표는 공통 초기화가 비우지 않으므로 여기서 지운다. 영화의 시리즈 번호는 null로 바뀐다.
+            jdbc.update("delete from catalog.collections where collection_id in (9201, 9202)")
+        }
+    }
+
+    @Test
+    fun `연출작 수는 검색할 수 없는 영화와 성인 영화와 TV 작품을 세지 않는다`() {
+        direct(bongJoonHo, noRuntime)
+        assertEquals(3, directedCounts(bongJoonHo)[bongJoonHo])
+
+        jdbc.update("update catalog.contents set is_searchable = false, search_excluded_at = now() where content_id = ?", parasite)
+        assertEquals(2, directedCounts(bongJoonHo)[bongJoonHo])
+
+        jdbc.update("update catalog.contents set is_adult = true where content_id = ?", memories)
+        assertEquals(1, directedCounts(bongJoonHo)[bongJoonHo])
+
+        jdbc.update("delete from catalog.movie_details where content_id = ?", noRuntime)
+        assertEquals(1, directedCounts(bongJoonHo)[bongJoonHo], "영화 상세가 없어도 영화이면 센다")
+        jdbc.update("update catalog.contents set media_type = 'tv' where content_id = ?", noRuntime)
+        assertEquals(0, directedCounts(bongJoonHo)[bongJoonHo])
     }
 
     @Test
