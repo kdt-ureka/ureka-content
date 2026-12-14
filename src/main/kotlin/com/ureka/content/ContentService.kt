@@ -139,8 +139,8 @@ class ContentService(
             if (row.kind == "content") summaries[row.id]?.let { ContentHit(row.id, it.title) }
             else persons[row.id]?.let { PersonHit(row.kind.uppercase(), row.id, it.name) }
         }
-        // 커서 요청은 같은 검색의 다음 페이지라 다시 세지 않는다.
-        if (cursor == null) counts.record(query)
+        // 화면이 작품을 찾으려고 부르는 유형별 검색과, 같은 검색의 다음 페이지(커서 요청)는 세지 않는다.
+        if ((type ?: "all") == "all" && cursor == null) counts.record(query)
         return Page(hits, page.nextCursor)
     }
 
