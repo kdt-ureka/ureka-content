@@ -53,11 +53,24 @@ class PopularSearchTest : IntegrationTest() {
         CompletableFuture.supplyAsync { search(query) }.get(duration.toMillis(), TimeUnit.MILLISECONDS)
 
     @Test
-    fun `성공한 검색마다 오늘 집계가 1씩 늘어난다`() {
+    fun `type이 all이거나 없는 검색마다 오늘 집계가 1씩 늘어난다`() {
         search("q=${q("기생충")}")
-        search("q=${q("기생충")}&type=content")
+        awaitSearchCounts()
+        assertEquals(1, count("기생충"))
+        search("q=${q("기생충")}&type=all")
         awaitSearchCounts()
         assertEquals(2, count("기생충"))
+    }
+
+    @Test
+    fun `유형을 하나만 고른 검색은 결과를 주지만 세지 않는다`() {
+        listOf("content" to "기생충", "actor" to "송강호", "director" to "봉준호").forEach { (type, query) ->
+            val r = search("q=${q(query)}&type=$type")
+            assertEquals(200, r.status, type)
+            assertEquals(1, r.data.path("items").size(), type)
+        }
+        awaitSearchCounts()
+        assertEquals(0, rows())
     }
 
     @Test
@@ -91,8 +104,8 @@ class PopularSearchTest : IntegrationTest() {
     @Test
     fun `커서로 다음 페이지를 읽는 것은 새 검색이 아니다`() {
         content(id(13), "추억의 작품")
-        val first = search("q=${q("추억")}&limit=1")
-        assertEquals(200, search("q=${q("추억")}&limit=1&cursor=${first.data.path("nextCursor").asText()}").status)
+        val first = search("q=${q("추억")}&type=all&limit=1")
+        assertEquals(200, search("q=${q("추억")}&type=all&limit=1&cursor=${first.data.path("nextCursor").asText()}").status)
         awaitSearchCounts()
         assertEquals(1, count("추억"))
     }
