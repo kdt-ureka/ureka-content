@@ -22,7 +22,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * V28: rag.search_contents_v3 (ureka-docs db/erd-v1.1/18_검색함수_v3_인터페이스_정의서.md, 검색함수_계약/v3).
+ * V28, V31(person_credits): rag.search_contents_v3 (ureka-docs db/erd-v1.1/18_검색함수_v3_인터페이스_정의서.md, 검색함수_계약/v3).
  * 주석의 "N절"은 v3 정의서의 절 번호다.
  *
  * v3 정의서 8절은 v2의 시험을 v3에도 그대로 적용하라고 한다. 이 파일은 v2 시험을 복사하지 않고, 클릭과 국가가
@@ -285,8 +285,8 @@ class SearchContentsV3Test {
         )
         assertEquals("rag-rerank-v3", metadata.path("policy_version").asText())
         val filters = metadata.path("capabilities").path("filters").map { it.asText() }
-        assertEquals(25, filters.size)
-        assertTrue(filters.containsAll(listOf("countries_none", "languages_none")))
+        assertEquals(26, filters.size)
+        assertTrue(filters.containsAll(listOf("countries_none", "languages_none", "person_credits")))
         assertEquals(filters.sorted(), filters) // ASCII 이름이라 바이트 순서와 같다
 
         val basis = basis(result)
@@ -602,6 +602,120 @@ class SearchContentsV3Test {
         }
     }
 
+    // 인물 ID (3.5절) -------------------------------------------------------------------------
+
+    private fun person(id: Long, name: String) = db.update("insert into catalog.people (person_id, name) values (?, ?)", id, name)
+
+    private fun credited(work: UUID, person: Long, role: String) =
+        // 출연 행에는 출연 순서가 있어야 한다. 시험의 인물 번호를 순서로 쓴다.
+        db.update(
+            "insert into catalog.content_credits (content_id, person_id, role, billing_order) values (?, ?, ?, ?)",
+            work, person, role, if (role == "cast") person.toInt() else null,
+        )
+
+    private fun credit(id: Long, role: String? = null) =
+        listOfNotNull("person_id" to id.toString(), role?.let { "role" to it }).toMap()
+
+    private fun evidence(result: JsonNode, work: UUID, key: String): JsonNode =
+        (result.path("relevance") + result.path("famous")).first { it.path("content_id").asText() == work.toString() }
+            .path("filter_evidence").path(key)
+
+    @Test
+    fun `person_credits의 director는 그 ID가 연출한 영화만 찾는다`() {
+        person(1, "감독")
+        person(2, "감독") // 이름이 같은 다른 사람
+        val directed = movie(similarity = 0.9).also { credited(it, 1, "director") }
+        movie(similarity = 0.8).also { credited(it, 1, "cast") }
+        movie(similarity = 0.7).also { credited(it, 2, "director") }
+        tv(similarity = 0.6).also { credited(it, 1, "director") }
+        tv(similarity = 0.5).also { credited(it, 1, "creator") }
+        movie(similarity = 0.4)
+        val both = movie(similarity = 0.3, voteCount = 50_000).also { credited(it, 1, "director"); credited(it, 1, "cast") }
+        refresh()
+
+        val result = search(spec(filters = mapOf("person_credits" to listOf(credit(1, "director")))))
+        assertEquals(setOf(directed, both), ids(result).toSet())
+        assertEquals(listOf("person_credits"), result.path("metadata").path("capabilities").path("applied_filters").map { it.asText() })
+        result.path("relevance").forEach {
+            assertEquals(mapper.readTree("""{"person_credits": [{"person_id": "1", "role": "director"}]}"""), it.path("filter_evidence"))
+        }
+        // 유명작 후보에도 같은 조건이 걸린다. 출연만 한 유명작은 나오지 않는다.
+        movie(similarity = 0.95, voteCount = 60_000).also { credited(it, 1, "cast") }
+        val famous = search(spec(filters = mapOf("person_credits" to listOf(credit(1, "director"))), relevanceLimit = 1, famousLimit = 5))
+        assertTrue((ids(famous) + ids(famous, "famous")).all { it in setOf(directed, both) })
+        assertTrue(both in ids(famous) + ids(famous, "famous"))
+        // 다른 조건과 함께 보내면 모두 만족해야 한다.
+        assertEquals(
+            emptyList<UUID>(),
+            ids(search(spec(filters = mapOf("person_credits" to listOf(credit(1, "director")), "media" to "tv")))),
+        )
+    }
+
+    @Test
+    fun `person_credits의 role을 생략하면 출연작과 영화 연출작을 찾고 제작자는 보지 않는다`() {
+        person(1, "감독 겸 배우")
+        person(2, "다른 감독")
+        val directed = movie(similarity = 0.9).also { credited(it, 1, "director") }
+        val acted = movie(similarity = 0.8).also { credited(it, 1, "cast") }
+        val actedTv = tv(similarity = 0.7).also { credited(it, 1, "cast") }
+        tv(similarity = 0.6).also { credited(it, 1, "director") }
+        tv(similarity = 0.5).also { credited(it, 1, "creator") }
+        val other = movie(similarity = 0.4).also { credited(it, 2, "director"); credited(it, 1, "cast") }
+        movie(similarity = 0.3).also { credited(it, 2, "cast") }
+        refresh()
+
+        assertEquals(setOf(directed, acted, actedTv, other), ids(search(spec(filters = mapOf("person_credits" to listOf(credit(1)))))).toSet())
+
+        // 항목이 여러 개면 하나라도 맞으면 통과하고, 근거는 요청 순서이며 role을 생략한 항목은 role 없이 나온다.
+        val result = search(spec(filters = mapOf("person_credits" to listOf(credit(2, "director"), credit(1)))))
+        assertEquals(setOf(directed, acted, actedTv, other), ids(result).toSet())
+        assertEquals(mapper.readTree("""[{"person_id": "2", "role": "director"}, {"person_id": "1"}]"""), evidence(result, other, "person_credits"))
+        assertEquals(mapper.readTree("""[{"person_id": "1"}]"""), evidence(result, acted, "person_credits"))
+    }
+
+    @Test
+    fun `people과 person_credits를 함께 보내면 하나라도 맞는 작품이 나오고 맞지 않은 쪽의 근거는 빈 배열이다`() {
+        person(1, "감독")
+        person(2, "배 우")
+        val directed = movie(similarity = 0.9).also { credited(it, 1, "director") }
+        val acted = tv(similarity = 0.8).also { credited(it, 2, "cast") }
+        val both = movie(similarity = 0.7).also { credited(it, 1, "director"); credited(it, 2, "cast") }
+        movie(similarity = 0.6).also { credited(it, 1, "cast") }
+        movie(similarity = 0.5)
+        refresh()
+
+        val names = listOf("배우")
+        val credits = listOf(credit(1, "director"))
+        val result = search(spec(filters = mapOf("people" to names, "person_credits" to credits)))
+        assertEquals(setOf(directed, acted, both), ids(result).toSet())
+        assertEquals(listOf("people", "person_credits"), result.path("metadata").path("capabilities").path("applied_filters").map { it.asText() })
+        fun check(work: UUID, people: List<String>, matched: List<Map<String, String>>) {
+            assertEquals(mapper.valueToTree<JsonNode>(people), evidence(result, work, "people"))
+            assertEquals(mapper.valueToTree<JsonNode>(matched), evidence(result, work, "person_credits"))
+        }
+        check(directed, emptyList(), credits)
+        check(acted, names, emptyList())
+        check(both, names, credits)
+
+        // 한쪽만 보내면 그 조건만 적용한다.
+        assertEquals(setOf(acted, both), ids(search(spec(filters = mapOf("people" to names)))).toSet())
+        assertEquals(setOf(directed, both), ids(search(spec(filters = mapOf("person_credits" to credits)))).toSet())
+    }
+
+    @Test
+    fun `없는 인물 ID는 오류 없이 0건이고 v2 함수는 person_credits를 모른다`() {
+        person(1, "감독")
+        val directed = movie().also { credited(it, 1, "director") }
+        refresh()
+
+        val missing = spec(filters = mapOf("person_credits" to listOf(credit(404, "director"))), famousLimit = 5)
+        val result = search(missing)
+        assertEquals("OK", result.path("status").asText())
+        assertTrue(ids(result).isEmpty() && ids(result, "famous").isEmpty())
+        assertEquals(listOf(directed), ids(search(spec(filters = mapOf("person_credits" to listOf(credit(404), credit(1)))))))
+        assertEquals("UNSUPPORTED_FILTER", errorCode(v2Spec(missing), function = "search_contents_v2"))
+    }
+
     // 입력 거절 (3.1절, 3.2절, 6절) ------------------------------------------------------------
 
     @Test
@@ -649,6 +763,24 @@ class SearchContentsV3Test {
             "languages_none 빈 배열" to (listOf("filters", "languages_none") to "[]"),
             "languages_none 대문자" to (listOf("filters", "languages_none") to "[\"JA\"]"),
             "languages_none 세 글자" to (listOf("filters", "languages_none") to "[\"jpn\"]"),
+            "person_credits 빈 배열" to (listOf("filters", "person_credits") to "[]"),
+            "person_credits null" to (listOf("filters", "person_credits") to "null"),
+            "person_credits 객체" to (listOf("filters", "person_credits") to "{\"person_id\": \"1\"}"),
+            "person_credits 원소가 문자열" to (listOf("filters", "person_credits") to "[\"1\"]"),
+            "person_credits 원소가 null" to (listOf("filters", "person_credits") to "[null]"),
+            "person_id 누락" to (listOf("filters", "person_credits") to "[{\"role\": \"director\"}]"),
+            "person_id 숫자" to (listOf("filters", "person_credits") to "[{\"person_id\": 1}]"),
+            "person_id null" to (listOf("filters", "person_credits") to "[{\"person_id\": null}]"),
+            "person_id 0" to (listOf("filters", "person_credits") to "[{\"person_id\": \"0\"}]"),
+            "person_id 앞자리 0" to (listOf("filters", "person_credits") to "[{\"person_id\": \"01\"}]"),
+            "person_id 19자리" to (listOf("filters", "person_credits") to "[{\"person_id\": \"${"9".repeat(19)}\"}]"),
+            "person_id 줄바꿈" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\\n\"}]"),
+            "person_id 중복" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\"}, {\"person_id\": \"1\"}]"),
+            "person_id 중복, 역할만 다름" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\"}, {\"person_id\": \"1\", \"role\": \"director\"}]"),
+            "role null" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\", \"role\": null}]"),
+            "role cast" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\", \"role\": \"cast\"}]"),
+            "role 대문자" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\", \"role\": \"Director\"}]"),
+            "person_credits 원소에 모르는 키" to (listOf("filters", "person_credits") to "[{\"person_id\": \"1\", \"name\": \"a\"}]"),
         )
         for ((label, change) in cases) assertInvalid(mutated(base, change.first, change.second), label)
         assertInvalid(mutated(base, listOf("contract_version"), "\"rag-search-v2\""), "v2의 계약 형식")
@@ -672,6 +804,11 @@ class SearchContentsV3Test {
         assertInvalid(spec(preference = preference(countryCodes = codes(101))), "country_codes 101개")
         assertInvalid(spec(filters = mapOf("countries_none" to codes(101))), "countries_none 101개")
         assertInvalid(spec(filters = mapOf("languages_none" to languages(101))), "languages_none 101개")
+
+        fun people(count: Int) = (1..count).map { credit(it.toLong()) }
+        search(spec(filters = mapOf("person_credits" to people(100))))
+        search(spec(filters = mapOf("person_credits" to listOf(credit(999_999_999_999_999_999)))))
+        assertInvalid(spec(filters = mapOf("person_credits" to people(101))), "person_credits 101개")
     }
 
     // 정책과 기준 비율 (1절, 4.4절, 6절) --------------------------------------------------------
