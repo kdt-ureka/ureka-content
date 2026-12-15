@@ -46,6 +46,25 @@ class MemberPreferenceApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `상세 보기는 계약의 화면 값 8개를 모두 받는다`() {
+        val token = memberToken()
+        val screens = listOf("ARTICLE", "CONTENT_DETAIL", "DIRECT", "DISCOVER", "HOME", "RECOMMENDATION", "SEARCH", "SHORTS")
+        for (screen in screens) assertEquals(204, detail("""{"screen":"$screen"}""", token).status, screen)
+        assertEquals(screens, jdbc.queryForList("select screen from catalog.member_preference_events where user_id = ?", String::class.java, member).sorted())
+    }
+
+    @Test
+    fun `발견과 아티클과 숏츠에서 연 상세 보기는 1점이고 알림에는 쓸 수 없다`() {
+        for ((contentId, screen) in listOf(parasite to "DISCOVER", memories to "ARTICLE", noRuntime to "SHORTS")) {
+            assertEquals(204, detail("""{"screen":"$screen"}""", memberToken(), contentId.toString()).status)
+            assertEquals("COMMON_INVALID_INPUT", notify("watch-$screen", screen = screen, contentId = contentId).errorCode())
+        }
+        val clicks = internal("GET", "/internal/v1/users/$member/click-preference").body.path("clicks")
+        assertEquals(setOf(parasite, memories, noRuntime).map { it.toString() }.toSet(), clicks.map { it.path("contentId").asText() }.toSet())
+        assertEquals(listOf(1, 1, 1), clicks.map { it.path("weight").asInt() })
+    }
+
+    @Test
     fun `상세 보기 입력과 없는 작품을 거절한다`() {
         val token = memberToken()
         for (body in listOf("{}", """{"screen":null}""", """{"screen":"OTHER"}""", """{"screen":"HOME","extra":1}""")) {
