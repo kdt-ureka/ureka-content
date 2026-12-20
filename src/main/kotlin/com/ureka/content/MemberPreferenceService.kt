@@ -80,6 +80,6 @@ class MemberPreferenceService(private val events: MemberPreferenceRepository, pr
     }
 
     private companion object {
-        val SCREENS = setOf("HOME", "SEARCH", "CONTENT_DETAIL", "RECOMMENDATION", "DIRECT")
+        val SCREENS = setOf("HOME", "SEARCH", "CONTENT_DETAIL", "RECOMMENDATION", "DISCOVER", "ARTICLE", "SHORTS", "DIRECT")
     }
 }
